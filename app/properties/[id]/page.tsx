@@ -94,6 +94,7 @@ function DocumentsTab({ propertyId, morId }: any) {
   const [openDocId, setOpenDocId] = useState<string | null>(null)
   const [zipping, setZipping] = useState(false)
   const [dragDocId, setDragDocId] = useState<string | null>(null)
+  const [drawerDrag, setDrawerDrag] = useState(false)
 
   useEffect(() => {
     if (morId) fetchDocuments()
@@ -461,17 +462,25 @@ function DocumentsTab({ propertyId, morId }: any) {
               </div>
               <div>
                 <label className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Files</label>
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  {files.map((url: string, i: number) => (
-                    <span key={i} className="inline-flex items-center gap-1.5 bg-slate-50 rounded-md pl-2.5 pr-1.5 py-1">
-                      <button onClick={async () => { const err = await openStoredFile(url); if (err) toast(err, 'error') }} className="inline-flex items-center gap-1.5 text-xs text-indigo-600 hover:text-indigo-800"><Icon name="paperclip" size={14} />{attachmentFileName(url)}</button>
-                      <button onClick={() => removeDocFile(doc, url)} className="text-slate-300 hover:text-red-500" title="Remove file"><Icon name="x" size={13} /></button>
-                    </span>
-                  ))}
-                  <label className="cursor-pointer inline-flex items-center gap-1.5 text-xs font-medium text-indigo-600 hover:text-indigo-800 border border-dashed border-slate-300 hover:border-indigo-400 rounded-md px-2.5 py-1">
-                    <Icon name="upload" size={14} /> Upload file(s)
-                    <input type="file" multiple className="hidden" onChange={async (e: any) => { await uploadDocFiles(doc, e.target.files); e.target.value = '' }} />
-                  </label>
+                <div
+                  onDragOver={(e: any) => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); if (!drawerDrag) setDrawerDrag(true) } }}
+                  onDragLeave={(e: any) => { if (!e.currentTarget.contains(e.relatedTarget)) setDrawerDrag(false) }}
+                  onDrop={(e: any) => { const f = e.dataTransfer?.files; if (f && f.length) { e.preventDefault(); setDrawerDrag(false); uploadDocFiles(doc, f); toast(`Uploading ${f.length} file${f.length > 1 ? 's' : ''}…`, 'success') } }}
+                  className={`mt-2 rounded-lg border-2 border-dashed p-3 transition ${drawerDrag ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200'}`}
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    {files.map((url: string, i: number) => (
+                      <span key={i} className="inline-flex items-center gap-1.5 bg-slate-50 rounded-md pl-2.5 pr-1.5 py-1">
+                        <button onClick={async () => { const err = await openStoredFile(url); if (err) toast(err, 'error') }} className="inline-flex items-center gap-1.5 text-xs text-indigo-600 hover:text-indigo-800"><Icon name="paperclip" size={14} />{attachmentFileName(url)}</button>
+                        <button onClick={() => removeDocFile(doc, url)} className="text-slate-300 hover:text-red-500" title="Remove file"><Icon name="x" size={13} /></button>
+                      </span>
+                    ))}
+                    <label className="cursor-pointer inline-flex items-center gap-1.5 text-xs font-medium text-indigo-600 hover:text-indigo-800 border border-dashed border-slate-300 hover:border-indigo-400 rounded-md px-2.5 py-1">
+                      <Icon name="upload" size={14} /> Upload file(s)
+                      <input type="file" multiple className="hidden" onChange={async (e: any) => { await uploadDocFiles(doc, e.target.files); e.target.value = '' }} />
+                    </label>
+                  </div>
+                  <p className="text-xs text-slate-400 mt-2">Drag files here, or use “Upload file(s).”</p>
                 </div>
               </div>
             </div>
