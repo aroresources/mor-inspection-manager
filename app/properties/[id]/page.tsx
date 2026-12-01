@@ -825,11 +825,11 @@ function TasksTab({ propertyId, morId, mors, currentMor, onUpdateMor, property }
   return (
     <div className="space-y-4">
       {/* Previous MOR summary — issues to work on in prep for the next one. */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+      <FileDrop onFiles={(fl) => { if (!summaryBusy) uploadAndScanMor(fl) }} disabled={summaryBusy} className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
         <div className="flex flex-wrap items-start justify-between gap-2 mb-2">
           <div>
             <h3 className="text-sm font-semibold text-slate-800">Last MOR summary</h3>
-            <p className="text-xs text-slate-500">Major issues (and recurring ones) to work on before the next MOR.</p>
+            <p className="text-xs text-slate-500">Major issues (and recurring ones) to work on before the next MOR. Drag a MOR PDF here to scan it.</p>
           </div>
           <div className="flex gap-2 flex-wrap items-center">
             <Button variant="neutral" size="sm" onClick={generateFromLastMor} disabled={summaryBusy}><Icon name="refresh" /> Generate from last MOR</Button>
@@ -848,7 +848,7 @@ function TasksTab({ propertyId, morId, mors, currentMor, onUpdateMor, property }
           placeholder="Generate a summary from the last MOR, upload a MOR to scan, or type your own notes here…"
           className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm font-mono focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400 outline-none"
         />
-      </div>
+      </FileDrop>
 
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
         <div className="flex flex-wrap justify-between items-center gap-2 mb-3">
@@ -1567,8 +1567,7 @@ function FindingsTab({ propertyId, morId, currentMor, property, onCompleteMor, o
   }
 
 
-  const extractFindingsFromPDF = async (e: any) => {
-    const file = e.target.files[0]
+  const extractFindingsFromPDF = async (file: File) => {
     if (!file) return
     setExtracting(true)
     setExtractProgress('Reading the report…')
@@ -2136,10 +2135,12 @@ function FindingsTab({ propertyId, morId, currentMor, property, onCompleteMor, o
           {total > 0 && <span className="ml-2 text-sm font-normal text-slate-500">({open} open of {total})</span>}
         </h2>
         <div className="flex gap-2 flex-wrap">
-          <label className="inline-flex items-center gap-1.5 rounded-lg font-medium text-sm px-3.5 py-2 bg-white text-slate-700 border border-slate-300 hover:bg-slate-50 cursor-pointer transition">
-            <Icon name="file" /> Extract from PDF
-            <input type="file" accept=".pdf" className="hidden" onChange={extractFindingsFromPDF} />
-          </label>
+          <FileDrop onFiles={(fl) => { if (fl[0]) extractFindingsFromPDF(fl[0]) }} className="inline-block">
+            <label className="inline-flex items-center gap-1.5 rounded-lg font-medium text-sm px-3.5 py-2 bg-white text-slate-700 border border-slate-300 hover:bg-slate-50 cursor-pointer transition" title="Click to pick a PDF, or drag a PDF here">
+              <Icon name="file" /> Extract from PDF
+              <input type="file" accept=".pdf" className="hidden" onChange={async (e: any) => { const f = e.target.files?.[0]; if (f) await extractFindingsFromPDF(f); e.target.value = '' }} />
+            </label>
+          </FileDrop>
 
           {findings.length > 0 && (
             <>
