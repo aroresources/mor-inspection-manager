@@ -7,7 +7,7 @@ import { saveAs } from 'file-saver'
 import { Document, Packer, Paragraph, TextRun, AlignmentType, BorderStyle } from 'docx'
 import { useToast } from '../../components/ToastProvider'
 import PropertyDocumentsTab from './PropertyDocumentsTab'
-import { Card, CardBody, StatusBadge, MetaChip, Button, SectionCard, Drawer, SortableList, SortableRow, DragHandle, Icon, type Tone } from '../../components/ui'
+import { Card, CardBody, StatusBadge, MetaChip, Button, SectionCard, Drawer, SortableList, SortableRow, DragHandle, Icon, FileDrop, type Tone } from '../../components/ui'
 import { parseDate, formatDate } from '../../../lib/dateUtils'
 import {
   MorEvent, MorEventType, EVENT_LABELS, newEventId, synthesizeLog,
@@ -964,18 +964,21 @@ function TasksTab({ propertyId, morId, mors, currentMor, onUpdateMor, property }
               </div>
               <div>
                 <label className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Documents</label>
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  {files.map((url: string, i: number) => (
-                    <span key={i} className="inline-flex items-center gap-1.5 bg-slate-50 rounded-md pl-2.5 pr-1.5 py-1">
-                      <button onClick={async () => { const err = await openStoredFile(url); if (err) toast(err, 'error') }} className="inline-flex items-center gap-1.5 text-xs text-indigo-600 hover:text-indigo-800"><Icon name="paperclip" size={14} />{attachmentFileName(url)}</button>
-                      <button onClick={() => removeTaskFile(task, url)} className="text-slate-300 hover:text-red-500" title="Remove file"><Icon name="x" size={13} /></button>
-                    </span>
-                  ))}
-                  <label className="cursor-pointer inline-flex items-center gap-1.5 text-xs font-medium text-indigo-600 hover:text-indigo-800 border border-dashed border-slate-300 hover:border-indigo-400 rounded-md px-2.5 py-1">
-                    <Icon name="upload" size={14} /> Upload document(s)
-                    <input type="file" multiple className="hidden" onChange={async (e: any) => { await uploadTaskFiles(task, e.target.files); e.target.value = '' }} />
-                  </label>
-                </div>
+                <FileDrop onFiles={(fl) => uploadTaskFiles(task, fl)} className="mt-2 border-2 border-dashed border-slate-200 p-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {files.map((url: string, i: number) => (
+                      <span key={i} className="inline-flex items-center gap-1.5 bg-slate-50 rounded-md pl-2.5 pr-1.5 py-1">
+                        <button onClick={async () => { const err = await openStoredFile(url); if (err) toast(err, 'error') }} className="inline-flex items-center gap-1.5 text-xs text-indigo-600 hover:text-indigo-800"><Icon name="paperclip" size={14} />{attachmentFileName(url)}</button>
+                        <button onClick={() => removeTaskFile(task, url)} className="text-slate-300 hover:text-red-500" title="Remove file"><Icon name="x" size={13} /></button>
+                      </span>
+                    ))}
+                    <label className="cursor-pointer inline-flex items-center gap-1.5 text-xs font-medium text-indigo-600 hover:text-indigo-800 border border-dashed border-slate-300 hover:border-indigo-400 rounded-md px-2.5 py-1">
+                      <Icon name="upload" size={14} /> Upload document(s)
+                      <input type="file" multiple className="hidden" onChange={async (e: any) => { await uploadTaskFiles(task, e.target.files); e.target.value = '' }} />
+                    </label>
+                  </div>
+                  <p className="text-xs text-slate-400 mt-2">Drag files here, or use “Upload document(s).”</p>
+                </FileDrop>
               </div>
             </div>
           </Drawer>
@@ -2050,19 +2053,21 @@ function FindingsTab({ propertyId, morId, currentMor, property, onCompleteMor, o
       {/* MOR Documents — e.g. the closing letter. */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
         <label className="block text-[11px] font-medium uppercase tracking-wide text-slate-400 mb-2">Documents</label>
-        <div className="flex flex-wrap items-center gap-2">
-          {parseAttachmentUrls(currentMor?.mor_documents).map((url: string, i: number) => (
-            <span key={i} className="inline-flex items-center gap-1.5 bg-slate-50 rounded-md pl-2.5 pr-1.5 py-1">
-              <button onClick={async () => { const err = await openStoredFile(url); if (err) toast(err, 'error') }} className="inline-flex items-center gap-1.5 text-xs text-indigo-600 hover:text-indigo-800"><Icon name="paperclip" size={14} />{attachmentFileName(url)}</button>
-              <button onClick={() => removeMorDocument(url)} className="text-slate-300 hover:text-red-500" title="Remove document"><Icon name="x" size={13} /></button>
-            </span>
-          ))}
-          <label className="cursor-pointer inline-flex items-center gap-1.5 text-xs font-medium text-indigo-600 hover:text-indigo-800 border border-dashed border-slate-300 hover:border-indigo-400 rounded-md px-2.5 py-1">
-            <Icon name="upload" size={14} /> Upload document(s)
-            <input type="file" multiple className="hidden" onChange={async (e: any) => { await uploadMorDocuments(e.target.files); e.target.value = '' }} />
-          </label>
-        </div>
-        <p className="text-xs text-slate-400 mt-2">Attach MOR-level documents here, such as the closing letter.</p>
+        <FileDrop onFiles={(fl) => uploadMorDocuments(fl)} className="border-2 border-dashed border-slate-200 p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {parseAttachmentUrls(currentMor?.mor_documents).map((url: string, i: number) => (
+              <span key={i} className="inline-flex items-center gap-1.5 bg-slate-50 rounded-md pl-2.5 pr-1.5 py-1">
+                <button onClick={async () => { const err = await openStoredFile(url); if (err) toast(err, 'error') }} className="inline-flex items-center gap-1.5 text-xs text-indigo-600 hover:text-indigo-800"><Icon name="paperclip" size={14} />{attachmentFileName(url)}</button>
+                <button onClick={() => removeMorDocument(url)} className="text-slate-300 hover:text-red-500" title="Remove document"><Icon name="x" size={13} /></button>
+              </span>
+            ))}
+            <label className="cursor-pointer inline-flex items-center gap-1.5 text-xs font-medium text-indigo-600 hover:text-indigo-800 border border-dashed border-slate-300 hover:border-indigo-400 rounded-md px-2.5 py-1">
+              <Icon name="upload" size={14} /> Upload document(s)
+              <input type="file" multiple className="hidden" onChange={async (e: any) => { await uploadMorDocuments(e.target.files); e.target.value = '' }} />
+            </label>
+          </div>
+          <p className="text-xs text-slate-400 mt-2">Drag files here, or use “Upload document(s).” Attach MOR-level documents such as the closing letter.</p>
+        </FileDrop>
       </div>
 
       {/* History */}
@@ -2293,18 +2298,21 @@ function FindingsTab({ propertyId, morId, currentMor, property, onCompleteMor, o
               </div>
               <div>
                 <label className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Supporting Documents</label>
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  {files.map((url: string, i: number) => (
-                    <span key={i} className="inline-flex items-center gap-1.5 bg-slate-50 rounded-md pl-2.5 pr-1.5 py-1">
-                      <button onClick={async () => { const err = await openStoredFile(url); if (err) toast(err, 'error') }} className="inline-flex items-center gap-1.5 text-xs text-indigo-600 hover:text-indigo-800"><Icon name="paperclip" size={14} />{attachmentFileName(url)}</button>
-                      <button onClick={() => removeFindingFile(f, url)} className="text-slate-300 hover:text-red-500" title="Remove file"><Icon name="x" size={13} /></button>
-                    </span>
-                  ))}
-                  <label className="cursor-pointer inline-flex items-center gap-1.5 text-xs font-medium text-indigo-600 hover:text-indigo-800 border border-dashed border-slate-300 hover:border-indigo-400 rounded-md px-2.5 py-1">
-                    <Icon name="upload" size={14} /> Upload document(s)
-                    <input type="file" multiple className="hidden" onChange={async (e: any) => { await uploadFindingFiles(f, e.target.files); e.target.value = '' }} />
-                  </label>
-                </div>
+                <FileDrop onFiles={(fl) => uploadFindingFiles(f, fl)} className="mt-2 border-2 border-dashed border-slate-200 p-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {files.map((url: string, i: number) => (
+                      <span key={i} className="inline-flex items-center gap-1.5 bg-slate-50 rounded-md pl-2.5 pr-1.5 py-1">
+                        <button onClick={async () => { const err = await openStoredFile(url); if (err) toast(err, 'error') }} className="inline-flex items-center gap-1.5 text-xs text-indigo-600 hover:text-indigo-800"><Icon name="paperclip" size={14} />{attachmentFileName(url)}</button>
+                        <button onClick={() => removeFindingFile(f, url)} className="text-slate-300 hover:text-red-500" title="Remove file"><Icon name="x" size={13} /></button>
+                      </span>
+                    ))}
+                    <label className="cursor-pointer inline-flex items-center gap-1.5 text-xs font-medium text-indigo-600 hover:text-indigo-800 border border-dashed border-slate-300 hover:border-indigo-400 rounded-md px-2.5 py-1">
+                      <Icon name="upload" size={14} /> Upload document(s)
+                      <input type="file" multiple className="hidden" onChange={async (e: any) => { await uploadFindingFiles(f, e.target.files); e.target.value = '' }} />
+                    </label>
+                  </div>
+                  <p className="text-xs text-slate-400 mt-2">Drag files here, or use “Upload document(s).”</p>
+                </FileDrop>
               </div>
             </div>
           </Drawer>
@@ -2476,7 +2484,27 @@ export default function PropertyPage() {
     if (data) setCompanies(data)
   }
 
-const fetchMors = async () => {
+const uploadSchedulingFiles = async (fileList: FileList | null) => {
+    const files = Array.from(fileList || []) as File[]
+    if (!files.length || !currentMorId) return
+    const currentFiles = currentMor?.scheduling_email_files || []
+    const added: any[] = []
+    for (const file of files) {
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_')
+      const filePath = `${id}/scheduling/${currentMorId}/${Date.now()}-${safeName}`
+      const { error } = await supabase.storage.from('mor-documents').upload(filePath, file, { upsert: true })
+      if (error) { toast(`Error uploading ${file.name}: ${error.message}`, 'error'); continue }
+      const { data: urlData } = supabase.storage.from('mor-documents').getPublicUrl(filePath)
+      added.push({ name: file.name, url: urlData.publicUrl })
+    }
+    if (added.length) {
+      const { error } = await supabase.from('mors').update({ scheduling_email_files: [...currentFiles, ...added] }).eq('id', currentMorId)
+      if (error) toast('Could not save — run the mor_scheduling_per_mor.sql migration. (' + error.message + ')', 'error')
+      else fetchMors()
+    }
+  }
+
+  const fetchMors = async () => {
     const { data } = await supabase
       .from('mors')
       .select('*')
@@ -2860,7 +2888,7 @@ const fetchMors = async () => {
                   placeholder="Enter notes about the MOR scheduling email..."
                 />
               </div>
-              <div className="space-y-2">
+              <FileDrop onFiles={(fl) => uploadSchedulingFiles(fl)} className="space-y-2 border-2 border-dashed border-gray-200 p-3">
                 {(currentMor?.scheduling_email_files || []).map((file: any, i: number) => (
                   <div key={i} className="flex items-center justify-between p-2 border border-gray-200 rounded">
                     <button
@@ -2884,33 +2912,10 @@ const fetchMors = async () => {
                 ))}
                 <label className="cursor-pointer inline-flex items-center gap-2 bg-blue-600 text-white px-3 py-1.5 rounded text-sm hover:bg-blue-700">
                   📎 Upload Document(s)
-                  <input
-                    type="file"
-                    multiple
-                    className="hidden"
-                    onChange={async (e: any) => {
-                      const files = Array.from(e.target.files || []) as File[]
-                      if (!files.length || !currentMorId) return
-                      const currentFiles = currentMor?.scheduling_email_files || []
-                      const added: any[] = []
-                      for (const file of files) {
-                        const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_')
-                        const filePath = `${id}/scheduling/${currentMorId}/${Date.now()}-${safeName}`
-                        const { error } = await supabase.storage.from('mor-documents').upload(filePath, file, { upsert: true })
-                        if (error) { toast(`Error uploading ${file.name}: ${error.message}`, 'error'); continue }
-                        const { data: urlData } = supabase.storage.from('mor-documents').getPublicUrl(filePath)
-                        added.push({ name: file.name, url: urlData.publicUrl })
-                      }
-                      if (added.length) {
-                        const { error } = await supabase.from('mors').update({ scheduling_email_files: [...currentFiles, ...added] }).eq('id', currentMorId)
-                        if (error) toast('Could not save — run the mor_scheduling_per_mor.sql migration. (' + error.message + ')', 'error')
-                        else fetchMors()
-                      }
-                      e.target.value = ''
-                    }}
-                  />
+                  <input type="file" multiple className="hidden" onChange={async (e: any) => { await uploadSchedulingFiles(e.target.files); e.target.value = '' }} />
                 </label>
-              </div>
+                <p className="text-xs text-gray-400">Drag files here, or use “Upload Document(s).”</p>
+              </FileDrop>
             </div>
             <TasksTab propertyId={id} morId={currentMorId} mors={mors} currentMor={currentMor} onUpdateMor={fetchMors} property={property} />
           </div>

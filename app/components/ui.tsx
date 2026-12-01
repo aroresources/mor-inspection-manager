@@ -247,3 +247,18 @@ export function Icon({ name, className = '', size = 16 }: { name: string; classN
     </svg>
   )
 }
+
+// Wraps any upload area so files can be dragged onto it. Calls onFiles with the
+// dropped FileList; highlights (adds `active` classes) while a file is over it.
+export function FileDrop({ onFiles, className = '', active = 'ring-2 ring-indigo-500 bg-indigo-50/60', children, disabled = false }:
+  { onFiles: (files: FileList) => void; className?: string; active?: string; children: React.ReactNode; disabled?: boolean }) {
+  const [over, setOver] = React.useState(false)
+  return (
+    <div
+      onDragOver={(e) => { if (disabled) return; if (Array.from(e.dataTransfer?.types || []).includes('Files')) { e.preventDefault(); if (!over) setOver(true) } }}
+      onDragLeave={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setOver(false) }}
+      onDrop={(e) => { if (disabled) return; const f = e.dataTransfer?.files; if (f && f.length) { e.preventDefault(); setOver(false); onFiles(f) } }}
+      className={`rounded-lg transition ${className} ${over ? active : ''}`}
+    >{children}</div>
+  )
+}
