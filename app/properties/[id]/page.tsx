@@ -93,6 +93,7 @@ function DocumentsTab({ propertyId, morId }: any) {
   const [showCrossedOff, setShowCrossedOff] = useState(false)
   const [openDocId, setOpenDocId] = useState<string | null>(null)
   const [zipping, setZipping] = useState(false)
+  const [dragDocId, setDragDocId] = useState<string | null>(null)
 
   useEffect(() => {
     if (morId) fetchDocuments()
@@ -328,6 +329,7 @@ function DocumentsTab({ propertyId, morId }: any) {
         <div className="w-full bg-slate-100 rounded-full h-2">
           <div className="bg-indigo-600 h-2 rounded-full transition-all" style={{ width: total > 0 ? `${(completed / total) * 100}%` : '0%' }} />
         </div>
+        <p className="text-xs text-slate-400 mt-2">Tip: drag files from your computer onto any card to upload them to that item.</p>
       </div>
 
       {/* Filter Bar */}
@@ -381,6 +383,12 @@ function DocumentsTab({ propertyId, morId }: any) {
           return (
           <SortableRow key={doc.id} id={doc.id}>
             {(h) => (
+            <div
+              onDragOver={(e: any) => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); if (dragDocId !== doc.id) setDragDocId(doc.id) } }}
+              onDragLeave={(e: any) => { if (!e.currentTarget.contains(e.relatedTarget)) setDragDocId((cur) => cur === doc.id ? null : cur) }}
+              onDrop={(e: any) => { const f = e.dataTransfer?.files; if (f && f.length) { e.preventDefault(); setDragDocId(null); uploadDocFiles(doc, f); toast(`Uploading ${f.length} file${f.length > 1 ? 's' : ''} to “${doc.name}”…`, 'success') } }}
+              className={`rounded-xl transition ${dragDocId === doc.id ? 'ring-2 ring-indigo-500 ring-offset-1' : ''}`}
+            >
             <Card accent={docTone(doc.status || 'Not Started', crossed)} onClick={() => setOpenDocId(doc.id)}>
               <CardBody className="flex items-start gap-2.5">
                 <DragHandle {...h} className="mt-0.5" />
@@ -402,6 +410,7 @@ function DocumentsTab({ propertyId, morId }: any) {
                 </div>
               </CardBody>
             </Card>
+            </div>
             )}
           </SortableRow>
           )
