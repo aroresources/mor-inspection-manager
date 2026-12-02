@@ -2520,20 +2520,35 @@ const uploadSchedulingFiles = async (fileList: FileList | null) => {
     }
   }
 
-  // Attach company default documents to a new MOR's matching cards (once, at creation).
+  // Attach default documents/text to a new MOR's matching cards (once, at creation).
+  // Merges the "All companies" global defaults (company_id = null) with this
+  // property's company defaults. Each card default is { files:[{url}], text }.
   const applyBinderDefaults = async (morId: string) => {
     const companyId = property?.company_id
-    if (!companyId) return
-    const { data: cs } = await supabase.from('company_doc_settings').select('settings').eq('company_id', companyId).eq('doc_type', 'binder_defaults').maybeSingle()
-    const cards = ((cs?.settings as any)?.cards) || {}
-    if (!Object.keys(cards).length) return
-    const { data: docs } = await supabase.from('documents').select('id,name,file_url').eq('mor_id', morId)
+    const q = supabase.from('company_doc_settings').select('company_id, settings').eq('doc_type', 'binder_defaults')
+    const { data: rows } = await (companyId ? q.or(`company_id.is.null,company_id.eq.${companyId}`) : q.is('company_id', null))
+    const normCard = (raw: any) => Array.isArray(raw) ? { files: raw, text: '' } : { files: raw?.files || [], text: raw?.text || '' }
+    const globalCards = ((rows || []).find((r: any) => r.company_id === null)?.settings as any)?.cards || {}
+    const compCards = companyId ? (((rows || []).find((r: any) => r.company_id === companyId)?.settings as any)?.cards || {}) : {}
+    const keys = Array.from(new Set([...Object.keys(globalCards), ...Object.keys(compCards)]))
+    if (!keys.length) return
+    const merged: Record<string, { files: string[]; text: string }> = {}
+    for (const k of keys) {
+      const g = normCard(globalCards[k]), c = normCard(compCards[k])
+      merged[k] = { files: Array.from(new Set([...g.files.map((f: any) => f.url), ...c.files.map((f: any) => f.url)])), text: c.text || g.text || '' }
+    }
+    const { data: docs } = await supabase.from('documents').select('id,name,file_url,notes').eq('mor_id', morId)
     for (const d of docs || []) {
-      const defs = cards[docKey(d.name)]
-      if (!defs?.length) continue
-      const urls = parseAttachmentUrls(d.file_url)
-      const toAdd = defs.map((f: any) => f.url).filter((u: string) => !urls.includes(u))
-      if (toAdd.length) await supabase.from('documents').update({ file_url: serializeAttachmentUrls([...urls, ...toAdd]) }).eq('id', d.id)
+      const m = merged[docKey(d.name)]
+      if (!m) continue
+      const patch: any = {}
+      if (m.files.length) {
+        const urls = parseAttachmentUrls(d.file_url)
+        const toAdd = m.files.filter((u) => !urls.includes(u))
+        if (toAdd.length) patch.file_url = serializeAttachmentUrls([...urls, ...toAdd])
+      }
+      if (m.text && !(d.notes && String(d.notes).trim())) patch.notes = m.text
+      if (Object.keys(patch).length) await supabase.from('documents').update(patch).eq('id', d.id)
     }
   }
 

@@ -46,8 +46,11 @@ export default function TemplatesPage() {
   const [myCompany, setMyCompany] = useState<string | null>(null)
   const [companies, setCompanies] = useState<any[]>([])
   const [selCompany, setSelCompany] = useState<string>('')
-  const [defaults, setDefaults] = useState<Record<string, { name: string; url: string }[]>>({})
+  type CardDefault = { files: { name: string; url: string }[]; text: string }
+  const [defaults, setDefaults] = useState<Record<string, CardDefault>>({})
   const [defBusy, setDefBusy] = useState('')
+  const normCard = (raw: any): CardDefault => Array.isArray(raw) ? { files: raw, text: '' } : { files: raw?.files || [], text: raw?.text || '' }
+  const getCard = (key: string): CardDefault => normCard(defaults[key])
 
   useEffect(() => {
     const init = async () => {
@@ -59,7 +62,7 @@ export default function TemplatesPage() {
       if (r === 'super_admin') {
         const { data: cos } = await supabase.from('companies').select('id, name').order('name')
         setCompanies(cos || [])
-        setSelCompany((cos && cos[0]?.id) || '')
+        setSelCompany('ALL')
       } else if (profile?.company_id) {
         setSelCompany(profile.company_id)
       }
@@ -68,38 +71,58 @@ export default function TemplatesPage() {
     fetchTemplates()
   }, [])
 
-  useEffect(() => { if (selCompany) loadDefaults(selCompany) }, [selCompany])
-  const loadDefaults = async (companyId: string) => {
-    const { data } = await supabase.from('company_doc_settings').select('settings').eq('company_id', companyId).eq('doc_type', 'binder_defaults').maybeSingle()
+  // 'ALL' => the global (company_id = null) default that applies to every company.
+  const scopeId = () => (selCompany === 'ALL' ? null : selCompany)
+  useEffect(() => { if (selCompany) loadDefaults() }, [selCompany])
+  const loadDefaults = async () => {
+    const id = scopeId()
+    const q = supabase.from('company_doc_settings').select('settings').eq('doc_type', 'binder_defaults')
+    const { data } = await (id === null ? q.is('company_id', null) : q.eq('company_id', id)).maybeSingle()
     setDefaults(((data?.settings as any)?.cards) || {})
   }
-  const saveDefaults = async (next: Record<string, { name: string; url: string }[]>) => {
+  const saveDefaults = async (next: Record<string, CardDefault>) => {
     setDefaults(next)
-    const { error } = await supabase.from('company_doc_settings').upsert(
-      { company_id: selCompany, doc_type: 'binder_defaults', settings: { cards: next }, updated_at: new Date().toISOString() },
-      { onConflict: 'company_id,doc_type' })
-    if (error) toast('Could not save default. (' + error.message + ')', 'error')
+    const id = scopeId()
+    if (id === null) {
+      // Global row: unique(null, doc_type) isn't enforced, so upsert manually.
+      const { data: existing } = await supabase.from('company_doc_settings').select('id').is('company_id', null).eq('doc_type', 'binder_defaults').maybeSingle()
+      const payload = { settings: { cards: next }, updated_at: new Date().toISOString() }
+      const { error } = existing
+        ? await supabase.from('company_doc_settings').update(payload).eq('id', existing.id)
+        : await supabase.from('company_doc_settings').insert([{ company_id: null, doc_type: 'binder_defaults', ...payload }])
+      if (error) toast('Could not save default. (' + error.message + ')', 'error')
+    } else {
+      const { error } = await supabase.from('company_doc_settings').upsert(
+        { company_id: id, doc_type: 'binder_defaults', settings: { cards: next }, updated_at: new Date().toISOString() },
+        { onConflict: 'company_id,doc_type' })
+      if (error) toast('Could not save default. (' + error.message + ')', 'error')
+    }
   }
   const uploadDefault = async (card: any, fileList: FileList | null) => {
     const files = Array.from(fileList || [])
     if (!files.length || !selCompany) return
     const key = dkey(card.name)
     setDefBusy(key)
+    const folder = scopeId() || 'all'
     const added: { name: string; url: string }[] = []
     for (let i = 0; i < files.length; i++) {
       const file = files[i]
       const safe = file.name.replace(/[^a-zA-Z0-9._-]/g, '_')
-      const filePath = `company-defaults/${selCompany}/${key}/${Date.now()}-${i}-${safe}`
+      const filePath = `company-defaults/${folder}/${key}/${Date.now()}-${i}-${safe}`
       const { error } = await supabase.storage.from(STORAGE_BUCKET).upload(filePath, file, { upsert: true })
       if (error) { toast(`Error uploading ${file.name}: ${error.message}`, 'error'); continue }
       added.push({ name: file.name, url: supabase.storage.from(STORAGE_BUCKET).getPublicUrl(filePath).data.publicUrl })
     }
-    if (added.length) await saveDefaults({ ...defaults, [key]: [...(defaults[key] || []), ...added] })
+    if (added.length) { const c = getCard(key); await saveDefaults({ ...defaults, [key]: { ...c, files: [...c.files, ...added] } }) }
     setDefBusy('')
   }
   const removeDefault = async (card: any, url: string) => {
-    const key = dkey(card.name)
-    await saveDefaults({ ...defaults, [key]: (defaults[key] || []).filter((f) => f.url !== url) })
+    const key = dkey(card.name); const c = getCard(key)
+    await saveDefaults({ ...defaults, [key]: { ...c, files: c.files.filter((f) => f.url !== url) } })
+  }
+  const setDefaultText = async (card: any, text: string) => {
+    const key = dkey(card.name); const c = getCard(key)
+    await saveDefaults({ ...defaults, [key]: { ...c, text } })
   }
 
   const fetchTemplates = async () => {
@@ -243,28 +266,30 @@ export default function TemplatesPage() {
             <div className="flex flex-wrap justify-between items-center gap-2">
               <div>
                 <h2 className="text-lg font-semibold text-slate-800">Default Documents</h2>
-                <p className="text-sm text-slate-500">Files added here are attached to the matching binder card on every <strong>new</strong> MOR for this company. They can be replaced on any individual MOR.</p>
+                <p className="text-sm text-slate-500">Files and text added here are attached to the matching binder card on every <strong>new</strong> MOR{selCompany === 'ALL' ? ' for every company' : ' for this company'}. They can be changed on any individual MOR.</p>
               </div>
               {role === 'super_admin' && (
                 <select value={selCompany} onChange={(e: any) => setSelCompany(e.target.value)} className="border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white">
+                  <option value="ALL">All companies</option>
                   {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
               )}
             </div>
+            {selCompany === 'ALL' && <p className="text-xs text-amber-600">Editing the <strong>All companies</strong> defaults — these apply everywhere, in addition to any company-specific defaults.</p>}
             {!selCompany ? (
-              <p className="text-sm text-slate-500">{role === 'super_admin' ? 'Select a company to set its defaults.' : 'Your account isn’t linked to a company, so there are no company defaults to set.'}</p>
+              <p className="text-sm text-slate-500">Your account isn’t linked to a company, so there are no company defaults to set.</p>
             ) : (
               <div className="bg-white rounded-xl border border-slate-200 shadow-sm divide-y divide-slate-100">
                 {docTemplates.map((card) => {
                   const key = dkey(card.name)
-                  const files = defaults[key] || []
+                  const c = getCard(key)
                   return (
                     <div key={card.id} className="p-4">
                       <p className="text-sm font-medium text-slate-800">{card.name}</p>
                       {card.category && <p className="text-xs text-slate-500">{card.category}</p>}
                       <FileDrop onFiles={(fl) => uploadDefault(card, fl)} className="mt-2 border-2 border-dashed border-slate-200 p-3">
                         <div className="flex flex-wrap items-center gap-2">
-                          {files.map((f, i) => (
+                          {c.files.map((f, i) => (
                             <span key={i} className="inline-flex items-center gap-1.5 bg-slate-50 rounded-md pl-2.5 pr-1.5 py-1">
                               <a href={f.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-xs text-indigo-600 hover:text-indigo-800"><Icon name="paperclip" size={14} />{f.name}</a>
                               <button onClick={() => removeDefault(card, f.url)} className="text-slate-300 hover:text-red-500" title="Remove default"><Icon name="x" size={13} /></button>
@@ -275,8 +300,9 @@ export default function TemplatesPage() {
                             <input type="file" multiple className="hidden" onChange={async (e: any) => { await uploadDefault(card, e.target.files); e.target.value = '' }} />
                           </label>
                         </div>
-                        {files.length === 0 && <p className="text-xs text-slate-400 mt-2">No default — drag a file here or use “Add default file(s).”</p>}
+                        {c.files.length === 0 && <p className="text-xs text-slate-400 mt-2">No default file — drag one here or use “Add default file(s).”</p>}
                       </FileDrop>
+                      <textarea key={`${selCompany}-${key}-text`} defaultValue={c.text} onBlur={(e: any) => { if (e.target.value !== c.text) setDefaultText(card, e.target.value) }} rows={2} placeholder="Default text for this card (instructions, links…) — appears in the card’s notes on every new MOR." className="mt-2 w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400 outline-none" />
                     </div>
                   )
                 })}
