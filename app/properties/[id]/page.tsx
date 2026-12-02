@@ -38,6 +38,16 @@ const parseAttachmentUrls = (val: any): string[] => {
 const serializeAttachmentUrls = (urls: string[]): string | null =>
   urls.length ? JSON.stringify(urls) : null
 
+// Normalized key for matching a binder card name to a company default.
+const docKey = (name: string) => String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+
+// Where a binder file came from, inferred from its storage path.
+const fileOrigin = (url: string, docId?: string): 'default' | 'prior' | 'current' => {
+  if (url.includes('/company-defaults/')) return 'default'
+  if (docId && url.includes(`/${docId}/`)) return 'current'
+  return 'prior'
+}
+
 const attachmentFileName = (url: string): string => {
   try {
     return decodeURIComponent((url.split('/').pop() || 'file').split('?')[0])
@@ -469,12 +479,17 @@ function DocumentsTab({ propertyId, morId }: any) {
                   className={`mt-2 rounded-lg border-2 border-dashed p-3 transition ${drawerDrag ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200'}`}
                 >
                   <div className="flex flex-wrap items-center gap-2">
-                    {files.map((url: string, i: number) => (
+                    {files.map((url: string, i: number) => {
+                      const origin = fileOrigin(url, doc.id)
+                      return (
                       <span key={i} className="inline-flex items-center gap-1.5 bg-slate-50 rounded-md pl-2.5 pr-1.5 py-1">
                         <button onClick={async () => { const err = await openStoredFile(url); if (err) toast(err, 'error') }} className="inline-flex items-center gap-1.5 text-xs text-indigo-600 hover:text-indigo-800"><Icon name="paperclip" size={14} />{attachmentFileName(url)}</button>
+                        {origin === 'default' && <StatusBadge tone="indigo">Default</StatusBadge>}
+                        {origin === 'prior' && <StatusBadge tone="amber">Last MOR</StatusBadge>}
                         <button onClick={() => removeDocFile(doc, url)} className="text-slate-300 hover:text-red-500" title="Remove file"><Icon name="x" size={13} /></button>
                       </span>
-                    ))}
+                      )
+                    })}
                     <label className="cursor-pointer inline-flex items-center gap-1.5 text-xs font-medium text-indigo-600 hover:text-indigo-800 border border-dashed border-slate-300 hover:border-indigo-400 rounded-md px-2.5 py-1">
                       <Icon name="upload" size={14} /> Upload file(s)
                       <input type="file" multiple className="hidden" onChange={async (e: any) => { await uploadDocFiles(doc, e.target.files); e.target.value = '' }} />
@@ -2505,6 +2520,23 @@ const uploadSchedulingFiles = async (fileList: FileList | null) => {
     }
   }
 
+  // Attach company default documents to a new MOR's matching cards (once, at creation).
+  const applyBinderDefaults = async (morId: string) => {
+    const companyId = property?.company_id
+    if (!companyId) return
+    const { data: cs } = await supabase.from('company_doc_settings').select('settings').eq('company_id', companyId).eq('doc_type', 'binder_defaults').maybeSingle()
+    const cards = ((cs?.settings as any)?.cards) || {}
+    if (!Object.keys(cards).length) return
+    const { data: docs } = await supabase.from('documents').select('id,name,file_url').eq('mor_id', morId)
+    for (const d of docs || []) {
+      const defs = cards[docKey(d.name)]
+      if (!defs?.length) continue
+      const urls = parseAttachmentUrls(d.file_url)
+      const toAdd = defs.map((f: any) => f.url).filter((u: string) => !urls.includes(u))
+      if (toAdd.length) await supabase.from('documents').update({ file_url: serializeAttachmentUrls([...urls, ...toAdd]) }).eq('id', d.id)
+    }
+  }
+
   const fetchMors = async () => {
     const { data } = await supabase
       .from('mors')
@@ -2972,7 +3004,10 @@ const uploadSchedulingFiles = async (fileList: FileList | null) => {
                           p_target_mor_id: newMorData.id,
                           p_property_id: id
                         })
+                      } else {
+                        await supabase.rpc('initialize_mor_documents', { p_mor_id: newMorData.id, p_property_id: id })
                       }
+                      await applyBinderDefaults(newMorData.id)
 
                       setNewMorDate('')
                       setShowNewMor(false)

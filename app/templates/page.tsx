@@ -3,7 +3,9 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '../../lib/supabase'
 import { useToast } from '../components/ToastProvider'
-import { Button, Icon } from '../components/ui'
+import { Button, Icon, FileDrop } from '../components/ui'
+
+const dkey = (name: string) => String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '')
 
 const STORAGE_BUCKET = 'mor-documents'
 const parseUrls = (val: any): string[] => {
@@ -39,15 +41,66 @@ export default function TemplatesPage() {
   const [newDoc, setNewDoc] = useState({ name: '', category: '' })
   const [showAddDoc, setShowAddDoc] = useState(false)
   const [addTask, setAddTask] = useState<any>(null) // { category, title, description, newCategory }
+  // Default documents (company-scoped, stored in company_doc_settings doc_type='binder_defaults')
+  const [role, setRole] = useState('')
+  const [myCompany, setMyCompany] = useState<string | null>(null)
+  const [companies, setCompanies] = useState<any[]>([])
+  const [selCompany, setSelCompany] = useState<string>('')
+  const [defaults, setDefaults] = useState<Record<string, { name: string; url: string }[]>>({})
+  const [defBusy, setDefBusy] = useState('')
 
   useEffect(() => {
-    const getUser = async () => {
+    const init = async () => {
       const { data: { user } } = await supabase.auth.getUser()
-      if (!user) router.push('/')
+      if (!user) { router.push('/'); return }
+      const { data: profile } = await supabase.from('profiles').select('role, company_id').eq('id', user.id).maybeSingle()
+      const r = profile?.role || ''
+      setRole(r); setMyCompany(profile?.company_id || null)
+      if (r === 'super_admin') {
+        const { data: cos } = await supabase.from('companies').select('id, name').order('name')
+        setCompanies(cos || [])
+        setSelCompany((cos && cos[0]?.id) || '')
+      } else if (profile?.company_id) {
+        setSelCompany(profile.company_id)
+      }
     }
-    getUser()
+    init()
     fetchTemplates()
   }, [])
+
+  useEffect(() => { if (selCompany) loadDefaults(selCompany) }, [selCompany])
+  const loadDefaults = async (companyId: string) => {
+    const { data } = await supabase.from('company_doc_settings').select('settings').eq('company_id', companyId).eq('doc_type', 'binder_defaults').maybeSingle()
+    setDefaults(((data?.settings as any)?.cards) || {})
+  }
+  const saveDefaults = async (next: Record<string, { name: string; url: string }[]>) => {
+    setDefaults(next)
+    const { error } = await supabase.from('company_doc_settings').upsert(
+      { company_id: selCompany, doc_type: 'binder_defaults', settings: { cards: next }, updated_at: new Date().toISOString() },
+      { onConflict: 'company_id,doc_type' })
+    if (error) toast('Could not save default. (' + error.message + ')', 'error')
+  }
+  const uploadDefault = async (card: any, fileList: FileList | null) => {
+    const files = Array.from(fileList || [])
+    if (!files.length || !selCompany) return
+    const key = dkey(card.name)
+    setDefBusy(key)
+    const added: { name: string; url: string }[] = []
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i]
+      const safe = file.name.replace(/[^a-zA-Z0-9._-]/g, '_')
+      const filePath = `company-defaults/${selCompany}/${key}/${Date.now()}-${i}-${safe}`
+      const { error } = await supabase.storage.from(STORAGE_BUCKET).upload(filePath, file, { upsert: true })
+      if (error) { toast(`Error uploading ${file.name}: ${error.message}`, 'error'); continue }
+      added.push({ name: file.name, url: supabase.storage.from(STORAGE_BUCKET).getPublicUrl(filePath).data.publicUrl })
+    }
+    if (added.length) await saveDefaults({ ...defaults, [key]: [...(defaults[key] || []), ...added] })
+    setDefBusy('')
+  }
+  const removeDefault = async (card: any, url: string) => {
+    const key = dkey(card.name)
+    await saveDefaults({ ...defaults, [key]: (defaults[key] || []).filter((f) => f.url !== url) })
+  }
 
   const fetchTemplates = async () => {
     setLoading(true)
@@ -144,7 +197,7 @@ export default function TemplatesPage() {
 
       <div className="bg-white border-b border-slate-200 px-4 sm:px-6">
         <div className="flex gap-6">
-          {['Documents', 'Prep'].map(tab => (
+          {['Documents', 'Prep', ...((role === 'super_admin' || role === 'asset_manager') ? ['Default Documents'] : [])].map(tab => (
             <button key={tab} onClick={() => setActiveTab(tab.toLowerCase())}
               className={`py-4 text-sm font-medium border-b-2 transition ${activeTab === tab.toLowerCase() ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
               {tab}
@@ -182,6 +235,53 @@ export default function TemplatesPage() {
                 </div>
               )}
             </div>
+          </div>
+        )}
+
+        {activeTab === 'default documents' && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap justify-between items-center gap-2">
+              <div>
+                <h2 className="text-lg font-semibold text-slate-800">Default Documents</h2>
+                <p className="text-sm text-slate-500">Files added here are attached to the matching binder card on every <strong>new</strong> MOR for this company. They can be replaced on any individual MOR.</p>
+              </div>
+              {role === 'super_admin' && (
+                <select value={selCompany} onChange={(e: any) => setSelCompany(e.target.value)} className="border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white">
+                  {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              )}
+            </div>
+            {!selCompany ? (
+              <p className="text-sm text-slate-500">{role === 'super_admin' ? 'Select a company to set its defaults.' : 'Your account isn’t linked to a company, so there are no company defaults to set.'}</p>
+            ) : (
+              <div className="bg-white rounded-xl border border-slate-200 shadow-sm divide-y divide-slate-100">
+                {docTemplates.map((card) => {
+                  const key = dkey(card.name)
+                  const files = defaults[key] || []
+                  return (
+                    <div key={card.id} className="p-4">
+                      <p className="text-sm font-medium text-slate-800">{card.name}</p>
+                      {card.category && <p className="text-xs text-slate-500">{card.category}</p>}
+                      <FileDrop onFiles={(fl) => uploadDefault(card, fl)} className="mt-2 border-2 border-dashed border-slate-200 p-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {files.map((f, i) => (
+                            <span key={i} className="inline-flex items-center gap-1.5 bg-slate-50 rounded-md pl-2.5 pr-1.5 py-1">
+                              <a href={f.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-xs text-indigo-600 hover:text-indigo-800"><Icon name="paperclip" size={14} />{f.name}</a>
+                              <button onClick={() => removeDefault(card, f.url)} className="text-slate-300 hover:text-red-500" title="Remove default"><Icon name="x" size={13} /></button>
+                            </span>
+                          ))}
+                          <label className="cursor-pointer inline-flex items-center gap-1.5 text-xs font-medium text-indigo-600 hover:text-indigo-800 border border-dashed border-slate-300 hover:border-indigo-400 rounded-md px-2.5 py-1">
+                            <Icon name="upload" size={14} /> {defBusy === key ? 'Uploading…' : 'Add default file(s)'}
+                            <input type="file" multiple className="hidden" onChange={async (e: any) => { await uploadDefault(card, e.target.files); e.target.value = '' }} />
+                          </label>
+                        </div>
+                        {files.length === 0 && <p className="text-xs text-slate-400 mt-2">No default — drag a file here or use “Add default file(s).”</p>}
+                      </FileDrop>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
           </div>
         )}
 
