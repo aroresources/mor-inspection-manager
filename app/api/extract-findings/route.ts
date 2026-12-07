@@ -144,7 +144,7 @@ export async function POST(request: NextRequest) {
     const schema = isExtract ? EXTRACT_SCHEMA : INDEX_SCHEMA
 
     const response = await client.messages.create({
-      model: 'claude-sonnet-4-5',
+      model: 'claude-sonnet-5-5',
       max_tokens: isExtract ? 8000 : 4000,
       // Structured outputs: the reply is guaranteed to be valid JSON matching the
       // schema, so verbatim finding text (with line breaks) can't break parsing.
