@@ -3209,6 +3209,9 @@ const uploadSchedulingFiles = async (fileList: FileList | null) => {
                           p_target_mor_id: newMorData.id,
                           p_property_id: id
                         })
+                        // Reset every carried-over item to "Not Started" so the
+                        // manager re-reviews each one, even if a file came across.
+                        await supabase.from('documents').update({ status: 'Not Started' }).eq('mor_id', newMorData.id)
                       } else {
                         await supabase.rpc('initialize_mor_documents', { p_mor_id: newMorData.id, p_property_id: id })
                       }
