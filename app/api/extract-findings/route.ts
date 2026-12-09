@@ -65,6 +65,36 @@ ${list}
 Provide a "findings" list with one object per requested finding (keys "item" and "finding", the verbatim text), in the same order as listed above.`
 }
 
+// Reconcile an UPDATED MOR report (returned by the contract administrator after
+// the owner/agent submitted responses) against the owner/agent's current
+// findings and the responses they already sent. For each current finding, decide
+// whether the CA is asking for more work, and capture any CA comment verbatim.
+function buildReconcilePrompt(targets: { index: number; item: string; finding: string; response: string }[]) {
+  const list = targets.map((t) => {
+    const resp = t.response?.trim() ? t.response.trim() : '(no response was submitted)'
+    return `--- FINDING index ${t.index} ---
+Item: ${t.item}
+Finding text:
+${t.finding || '(none)'}
+Owner/agent's submitted response:
+${resp}`
+  }).join('\n\n')
+
+  return `The attached PDF is an UPDATED HUD Management & Occupancy Review (MOR) report (form HUD-9834). The contract administrator (CA) sent it back AFTER the owner/agent already submitted responses to the original findings. An updated report typically shows, per finding, whether the CA accepted the response or is kicking it back — sometimes with a written comment explaining what is still missing or required, sometimes with no comment at all, and sometimes it simply re-lists a finding that is still open without asking for anything new.
+
+For EACH of the owner/agent's current findings listed below, read the updated report and decide ONE action:
+
+- "follow_up" — the CA is NOT satisfied and wants further action on this finding: they rejected/did not accept the response, marked it still outstanding or incomplete, asked for missing items or documentation, or added a new corrective comment directed at this finding.
+- "none" — no further action is needed: the CA accepted/cleared this finding, OR the finding merely appears in the report as still open with NO CA annotation indicating dissatisfaction (the CA just noted it). When in doubt and there is no sign the CA wants more, choose "none".
+
+Also extract "ca_comment": the CA's comment for this finding as it appears in the UPDATED report, copied VERBATIM (the reviewer's new remarks about the response — NOT the original finding text and NOT the owner/agent's own response). If the CA kicked the finding back but wrote no specific comment, set ca_comment to null. If action is "none", set ca_comment to null unless the CA wrote a genuinely informational note.
+
+Match each current finding to the updated report by Item number and by content. Return EXACTLY one object per current finding, keyed by its "index".
+
+CURRENT FINDINGS:
+${list}`
+}
+
 // JSON Schemas for structured outputs — the API guarantees the reply matches.
 const INDEX_SCHEMA = {
   type: 'object',
@@ -107,6 +137,27 @@ const EXTRACT_SCHEMA = {
   }
 }
 
+const RECONCILE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['findings'],
+  properties: {
+    findings: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['index', 'action', 'ca_comment'],
+        properties: {
+          index: { type: 'integer' },
+          action: { type: 'string', enum: ['follow_up', 'none'] },
+          ca_comment: { type: ['string', 'null'] }
+        }
+      }
+    }
+  }
+}
+
 export async function POST(request: NextRequest) {
   try {
     // --- Authenticate caller ---
@@ -136,16 +187,17 @@ export async function POST(request: NextRequest) {
     }
 
     const isExtract = mode === 'extract'
-    if (isExtract && (!Array.isArray(targets) || targets.length === 0)) {
-      return NextResponse.json({ error: 'No findings specified to extract.' }, { status: 400 })
+    const isReconcile = mode === 'reconcile'
+    if ((isExtract || isReconcile) && (!Array.isArray(targets) || targets.length === 0)) {
+      return NextResponse.json({ error: 'No findings specified.' }, { status: 400 })
     }
 
-    const promptText = isExtract ? buildExtractPrompt(targets) : INDEX_PROMPT
-    const schema = isExtract ? EXTRACT_SCHEMA : INDEX_SCHEMA
+    const promptText = isReconcile ? buildReconcilePrompt(targets) : isExtract ? buildExtractPrompt(targets) : INDEX_PROMPT
+    const schema = isReconcile ? RECONCILE_SCHEMA : isExtract ? EXTRACT_SCHEMA : INDEX_SCHEMA
 
     const response = await client.messages.create({
       model: 'claude-sonnet-5-5',
-      max_tokens: isExtract ? 8000 : 4000,
+      max_tokens: isExtract ? 8000 : isReconcile ? 6000 : 4000,
       // Structured outputs: the reply is guaranteed to be valid JSON matching the
       // schema, so verbatim finding text (with line breaks) can't break parsing.
       output_config: { format: { type: 'json_schema', schema } },
@@ -173,7 +225,7 @@ export async function POST(request: NextRequest) {
     })
 
     if (response.stop_reason === 'max_tokens') {
-      return NextResponse.json({ error: 'A batch of findings was too long to extract in one pass. Try again — if it keeps happening, let support know so the batch size can be lowered.' }, { status: 502 })
+      return NextResponse.json({ error: 'A batch of findings was too long to process in one pass. Try again — if it keeps happening, let support know so the batch size can be lowered.' }, { status: 502 })
     }
 
     const textBlock = response.content.find((b: any) => b.type === 'text')
@@ -187,6 +239,7 @@ export async function POST(request: NextRequest) {
     }
     const list = Array.isArray(parsed) ? parsed : (parsed?.findings ?? [])
 
+    if (isReconcile) return NextResponse.json({ reconciled: list })
     return isExtract
       ? NextResponse.json({ findings: list })
       : NextResponse.json({ index: list })

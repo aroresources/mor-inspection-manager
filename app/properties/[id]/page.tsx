@@ -1199,6 +1199,10 @@ function FindingsTab({ propertyId, morId, currentMor, property, onCompleteMor, o
   const [extractProgress, setExtractProgress] = useState('')
   const [extractedFindings, setExtractedFindings] = useState<any[]>([])
   const [showExtracted, setShowExtracted] = useState(false)
+  // CA follow-up reconciliation: proposed per-finding changes from a re-scan of
+  // the updated report the CA returned after the response was submitted.
+  const [reconcileRows, setReconcileRows] = useState<any[]>([])
+  const [showReconcile, setShowReconcile] = useState(false)
   const [morRating, setMorRating] = useState(currentMor?.rating || '')
   const [log, setLog] = useState<MorEvent[]>([])
   const [dateModal, setDateModal] = useState<any>(null)
@@ -1663,6 +1667,122 @@ function FindingsTab({ propertyId, morId, currentMor, property, onCompleteMor, o
     setExtracting(false)
   }
         
+
+  // Scan the UPDATED MOR report the CA returned after the response was sent, and
+  // reconcile it against the current findings: flag the ones the CA kicked back
+  // as "Follow Up" (capturing any CA comment) and leave the rest untouched.
+  const reconcileFromPDF = async (file: File) => {
+    if (!file) return
+    if (findings.length === 0) {
+      toast('Add or extract the original findings first — there is nothing to reconcile against.', 'warning')
+      return
+    }
+    setExtracting(true)
+    setExtractProgress('Reading the updated report…')
+
+    try {
+      const base64 = await new Promise<string>((resolve) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve((reader.result as string).split(',')[1])
+        reader.readAsDataURL(file)
+      })
+
+      // Keep the updated report on the MOR alongside the original scanned report.
+      if (morId) {
+        try {
+          const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_')
+          const path = `${propertyId}/findings-source/${morId}/${Date.now()}-${safeName}`
+          const { error: upErr } = await supabase.storage.from('mor-documents').upload(path, file, { upsert: true })
+          if (!upErr) {
+            const { data: urlData } = supabase.storage.from('mor-documents').getPublicUrl(path)
+            const existing = parseAttachmentUrls(currentMor?.findings_pdf_files)
+            const { error: updErr } = await supabase.from('mors').update({ findings_pdf_files: serializeAttachmentUrls([...existing, urlData.publicUrl]) }).eq('id', morId)
+            if (!updErr && onUpdateMor) onUpdateMor()
+          }
+        } catch { /* non-fatal */ }
+      }
+
+      const { data: { session } } = await supabase.auth.getSession()
+      const authHeader = `Bearer ${session?.access_token || ''}`
+      const callApi = async (body: any) => {
+        const r = await fetch('/api/extract-findings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: authHeader },
+          body: JSON.stringify(body),
+        })
+        const d = await r.json()
+        if (d.error) throw new Error(d.error)
+        return d
+      }
+
+      // Send the current findings in small batches (the full PDF is cached and
+      // reused across batches), so no single call runs long.
+      const targets = findings.map((f: any, i: number) => ({
+        index: i,
+        item: (f.finding || '').split('\n').find((l: string) => l.trim()) || `Finding ${i + 1}`,
+        finding: f.finding || '',
+        response: f.response || '',
+      }))
+      const BATCH = 6
+      const batches: any[][] = []
+      for (let i = 0; i < targets.length; i += BATCH) batches.push(targets.slice(i, i + BATCH))
+      setExtractProgress(`Comparing ${findings.length} finding${findings.length === 1 ? '' : 's'} to the updated report…`)
+      const results = await Promise.all(
+        batches.map((b) => callApi({ base64PDF: base64, mode: 'reconcile', targets: b }))
+      )
+
+      // Map results back by index and build the editable proposal rows.
+      const byIndex = new Map<number, any>()
+      results.forEach((res: any) => (res.reconciled || []).forEach((r: any) => byIndex.set(r.index, r)))
+
+      const rows = findings.map((f: any, i: number) => {
+        const r = byIndex.get(i) || { action: 'none', ca_comment: null }
+        const followUp = r.action === 'follow_up'
+        const caComment = (r.ca_comment || '').trim()
+        return {
+          id: f.id,
+          index: i,
+          preview: (f.finding || '').replace(/\s+/g, ' ').trim().slice(0, 160),
+          currentStatus: f.status,
+          followUp,
+          // When the CA kicked it back without a comment, note that explicitly.
+          caComment: followUp && !caComment ? 'CA returned this item without a specific comment.' : caComment,
+          apply: followUp, // default: only act on the ones the CA flagged
+        }
+      })
+
+      setReconcileRows(rows)
+      setShowReconcile(true)
+      const flagged = rows.filter((r: any) => r.followUp).length
+      if (flagged === 0) toast('No findings appear to have been kicked back by the CA. Review the proposed result.', 'warning')
+    } catch (err: any) {
+      toast(err?.message ? `Error scanning the follow-up: ${err.message}` : 'Error scanning the follow-up. Please try again.', 'error')
+      console.error(err)
+    }
+    setExtractProgress('')
+    setExtracting(false)
+  }
+
+  // Apply the reconciliation: set each checked finding to "Follow Up" and store
+  // the (editable) CA comment. Unchecked rows are left exactly as they were.
+  const applyReconcile = async () => {
+    const toApply = reconcileRows.filter((r: any) => r.apply)
+    if (toApply.length === 0) { setShowReconcile(false); return }
+    let updated = 0
+    for (const r of toApply) {
+      const err = await updateFinding(r.id, { status: 'Follow Up', ca_comment: r.caComment || null })
+      if (err) {
+        toast('Could not save — make sure the findings_ca_followup.sql migration has been run. (' + err.message + ')', 'error')
+        return
+      }
+      updated++
+    }
+    setShowReconcile(false)
+    setReconcileRows([])
+    if (updated > 0) {
+      toast(`Updated ${updated} finding${updated === 1 ? '' : 's'} to "Follow Up". Use “CA rejected — start follow-up” above to set a new response due date.`, 'success')
+    }
+  }
 
   const importFindings = async () => {
     let order = findings.length
@@ -2158,6 +2278,15 @@ function FindingsTab({ propertyId, morId, currentMor, property, onCompleteMor, o
           </FileDrop>
 
           {findings.length > 0 && (
+            <FileDrop onFiles={(fl) => { if (fl[0]) reconcileFromPDF(fl[0]) }} className="inline-block">
+              <label className="inline-flex items-center gap-1.5 rounded-lg font-medium text-sm px-3.5 py-2 bg-white text-amber-700 border border-amber-300 hover:bg-amber-50 cursor-pointer transition" title="Upload the updated MOR report the CA sent back after your response, to flag the findings they kicked back">
+                <Icon name="flag" /> Scan CA follow-up
+                <input type="file" accept=".pdf" className="hidden" onChange={async (e: any) => { const f = e.target.files?.[0]; if (f) await reconcileFromPDF(f); e.target.value = '' }} />
+              </label>
+            </FileDrop>
+          )}
+
+          {findings.length > 0 && (
             <>
               <Button variant="neutral" onClick={() => setShowReportSettings(true)}><Icon name="edit" /> Report settings</Button>
               <Button variant="neutral" onClick={generatePDF}><Icon name="download" /> PDF report</Button>
@@ -2259,6 +2388,7 @@ function FindingsTab({ propertyId, morId, currentMor, property, onCompleteMor, o
                     <div className="mt-2 flex flex-wrap items-center gap-2">
                       {finding.assigned_to && <MetaChip icon={<Icon name="user" size={13} />}>{finding.assigned_to}</MetaChip>}
                       {finding.response ? <MetaChip icon={<Icon name="check" size={13} />}>Response drafted</MetaChip> : <MetaChip icon={<Icon name="alert" size={13} />}>No response</MetaChip>}
+                      {finding.ca_comment && <MetaChip icon={<Icon name="flag" size={13} />}>CA comment</MetaChip>}
                       {files.length > 0 && <MetaChip icon={<Icon name="paperclip" size={13} />}>{files.length}</MetaChip>}
                     </div>
                   </div>
@@ -2308,6 +2438,12 @@ function FindingsTab({ propertyId, morId, currentMor, property, onCompleteMor, o
                 <label className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Assigned To</label>
                 <input type="text" value={f.assigned_to || ''} onChange={(e: any) => updateFinding(f.id, { assigned_to: e.target.value })} className="w-full mt-1 border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400 outline-none" />
               </div>
+              {(f.ca_comment || f.status === 'Follow Up') && (
+                <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-3">
+                  <label className="text-[11px] font-medium uppercase tracking-wide text-amber-700 inline-flex items-center gap-1"><Icon name="flag" size={12} /> CA Follow-up Comment</label>
+                  <DebouncedFindingTextarea key={`ca-${f.id}`} value={f.ca_comment || ''} onType={() => {}} onSave={(v: string) => updateFinding(f.id, { ca_comment: v || null })} rows={3} placeholder="What the contract administrator said when they returned this finding…" className="w-full mt-1 border border-amber-200 rounded-lg px-3 py-2 text-sm bg-white focus:border-amber-400 focus:ring-1 focus:ring-amber-400 outline-none" />
+                </div>
+              )}
               <div>
                 <label className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Written Response</label>
                 <DebouncedFindingTextarea key={`resp-${f.id}`} value={f.response || ''} onType={(v: string) => { pendingResponses.current[f.id] = v }} onSave={(v: string) => updateFinding(f.id, { response: v || null })} rows={4} placeholder="Type your response to this finding here..." className="w-full mt-1 border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400 outline-none" />
@@ -2409,7 +2545,7 @@ function FindingsTab({ propertyId, morId, currentMor, property, onCompleteMor, o
       {extracting && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-lg p-6 text-center">
-            <p className="text-lg font-medium">🤖 Extracting findings...</p>
+            <p className="text-lg font-medium">🤖 Working on your report…</p>
             <p className="text-sm text-gray-500 mt-2">{extractProgress || 'Claude is reading your MOR report'}</p>
             <p className="text-xs text-gray-400 mt-1">Large reports can take a minute or two — please keep this tab open.</p>
           </div>
@@ -2435,6 +2571,60 @@ function FindingsTab({ propertyId, morId, currentMor, property, onCompleteMor, o
             <div className="flex gap-3 justify-end mt-4">
               <button onClick={() => setShowExtracted(false)} className="px-4 py-2 text-sm text-gray-600 border rounded">Cancel</button>
               <button onClick={importFindings} className="bg-blue-600 text-white px-4 py-2 rounded text-sm">Import All Findings</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CA Follow-up Reconciliation review */}
+      {showReconcile && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-lg p-6 w-full max-w-2xl max-h-[85vh] flex flex-col">
+            <h3 className="text-lg font-bold mb-1">CA Follow-up</h3>
+            <p className="text-sm text-gray-500 mb-4">
+              {reconcileRows.filter((r: any) => r.followUp).length} of {reconcileRows.length} finding{reconcileRows.length === 1 ? '' : 's'} look like the CA kicked them back. Checked findings will be set to <strong>Follow Up</strong> with the comment below; unchecked findings stay as they are.
+            </p>
+            <div className="space-y-3 overflow-y-auto">
+              {reconcileRows.map((r: any, i: number) => (
+                <div key={r.id} className={`p-3 border rounded ${r.apply ? 'border-amber-300 bg-amber-50/40' : 'border-gray-200'}`}>
+                  <label className="flex items-start gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      className="mt-1 accent-amber-600"
+                      checked={r.apply}
+                      onChange={(e: any) => setReconcileRows((rows: any[]) => rows.map((x: any, j: number) => j === i ? { ...x, apply: e.target.checked } : x))}
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-semibold text-slate-800">Finding {r.index + 1}</span>
+                        <span className="text-xs text-slate-500">
+                          {r.currentStatus} → <span className="font-medium text-amber-700">{r.apply ? 'Follow Up' : r.currentStatus}</span>
+                          {r.followUp ? '' : ' · CA raised no issue'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500 mt-0.5 line-clamp-2">{r.preview || <span className="italic">No description</span>}</p>
+                    </div>
+                  </label>
+                  {r.apply && (
+                    <div className="mt-2 pl-6">
+                      <label className="block text-[11px] font-medium uppercase tracking-wide text-slate-400 mb-1">CA comment</label>
+                      <textarea
+                        value={r.caComment}
+                        onChange={(e: any) => setReconcileRows((rows: any[]) => rows.map((x: any, j: number) => j === i ? { ...x, caComment: e.target.value } : x))}
+                        rows={2}
+                        placeholder="The CA's comment on this finding (optional)"
+                        className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 text-sm focus:border-amber-400 focus:ring-1 focus:ring-amber-400 outline-none"
+                      />
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+            <div className="flex gap-3 justify-end mt-4 pt-2 border-t border-slate-100">
+              <button onClick={() => { setShowReconcile(false); setReconcileRows([]) }} className="px-4 py-2 text-sm text-gray-600 border rounded">Cancel</button>
+              <button onClick={applyReconcile} className="bg-amber-600 text-white px-4 py-2 rounded text-sm hover:bg-amber-700">
+                Apply to {reconcileRows.filter((r: any) => r.apply).length} finding{reconcileRows.filter((r: any) => r.apply).length === 1 ? '' : 's'}
+              </button>
             </div>
           </div>
         </div>

@@ -75,6 +75,11 @@ alter table mors           add column if not exists mor_documents jsonb;
 -- work on in preparation for this one.
 alter table mors           add column if not exists prep_summary text;
 
+-- CA follow-up reconciliation: the contract administrator's comment on a finding
+-- when they return an updated MOR report after the owner/agent has responded.
+-- Set by the "Scan CA follow-up" action on the Findings tab.
+alter table findings       add column if not exists ca_comment text;
+
 -- Property Documents (pilot: EIV P&P) — company defaults + per-property settings.
 -- (RLS policies for these tables are in supabase/property_documents.sql.)
 create table if not exists company_doc_settings (
