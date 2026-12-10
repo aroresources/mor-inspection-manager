@@ -41,6 +41,11 @@ const serializeAttachmentUrls = (urls: string[]): string | null =>
 // Normalized key for matching a binder card name to a company default.
 const docKey = (name: string) => String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '')
 
+// An item can be assigned to more than one person — names are stored
+// comma-separated in assigned_to, and the item matches when filtering by ANY of
+// them. Shared by the MOR Binder, Prep, and Findings tabs.
+const splitAssignees = (s: any): string[] => String(s || '').split(',').map((x: string) => x.trim()).filter(Boolean)
+
 // Where a binder file came from, inferred from its storage path.
 const fileOrigin = (url: string, docId?: string): 'default' | 'prior' | 'current' => {
   if (url.includes('/company-defaults/')) return 'default'
@@ -314,12 +319,12 @@ function DocumentsTab({ propertyId, morId }: any) {
   // uploaded to the portal, so they count as handled alongside "Submitted".
   const completed = countableDocs.filter((d: any) => d.status === 'Submitted' || d.status === 'Property').length
   const total = countableDocs.length
-  const assignees = ['all', ...Array.from(new Set(documents.map((d: any) => d.assigned_to).filter(Boolean)))]
+  const assignees = ['all', ...Array.from(new Set(documents.flatMap((d: any) => splitAssignees(d.assigned_to))))]
 
   const filteredDocs = documents.filter((d: any) => {
     if (isCrossedOff(d) && !showCrossedOff) return false
     const statusMatch = filterStatus === 'all' ? true : filterStatus === 'required' ? !isCrossedOff(d) : d.status === filterStatus
-    const assigneeMatch = filterAssignee === 'all' ? true : d.assigned_to === filterAssignee
+    const assigneeMatch = filterAssignee === 'all' ? true : splitAssignees(d.assigned_to).includes(filterAssignee)
     return statusMatch && assigneeMatch
   })
 
@@ -418,7 +423,7 @@ function DocumentsTab({ propertyId, morId }: any) {
                     <StatusBadge tone={docTone(doc.status || 'Not Started', crossed)}>{doc.status || 'Not Started'}</StatusBadge>
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-2">
-                    {doc.assigned_to && <MetaChip icon={<Icon name="user" size={13} />}>{doc.assigned_to}</MetaChip>}
+                    {splitAssignees(doc.assigned_to).map((name: string) => <MetaChip key={name} icon={<Icon name="user" size={13} />}>{name}</MetaChip>)}
                     {doc.due_date && <MetaChip icon={<Icon name="calendar" size={13} />}>{formatDate(doc.due_date)}</MetaChip>}
                     {files.length > 0 && <MetaChip icon={<Icon name="paperclip" size={13} />}>{files.length}</MetaChip>}
                     {doc.notes && <MetaChip icon={<Icon name="message" size={13} />}>Note</MetaChip>}
@@ -469,7 +474,8 @@ function DocumentsTab({ propertyId, morId }: any) {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Assigned to</label>
-                  <input type="text" placeholder="Name" value={doc.assigned_to || ''} onChange={(e: any) => updateDoc(doc.id, { assigned_to: e.target.value })} className="w-full mt-1 border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400 outline-none" />
+                  <input type="text" placeholder="Name (separate two people with a comma)" value={doc.assigned_to || ''} onChange={(e: any) => updateDoc(doc.id, { assigned_to: e.target.value })} className="w-full mt-1 border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400 outline-none" />
+                  <p className="text-[11px] text-slate-400 mt-1">Separate multiple people with a comma, e.g. “Alice, Bob.” The item shows for each when filtering by name.</p>
                 </div>
                 <div>
                   <label className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Due date</label>
@@ -577,6 +583,7 @@ function TasksTab({ propertyId, morId, mors, currentMor, onUpdateMor, property }
   const [loading, setLoading] = useState(true)
   const [addModal, setAddModal] = useState<any>(null) // { category, title, description, addToTemplate, newCategory }
   const [openTaskId, setOpenTaskId] = useState<string | null>(null)
+  const [filterAssignee, setFilterAssignee] = useState('all')
   const [prepSummary, setPrepSummary] = useState<string>(currentMor?.prep_summary || '')
   const [summaryBusy, setSummaryBusy] = useState(false)
   const [summaryMsg, setSummaryMsg] = useState('')
@@ -842,6 +849,10 @@ function TasksTab({ propertyId, morId, mors, currentMor, onUpdateMor, property }
 
   // Group by category, preserving the order categories first appear in.
   const sorted = sortTasks(tasks)
+  // Assignee filter: an item can be assigned to several people (comma-separated)
+  // and shows when filtering by any of them.
+  const assignees = ['all', ...Array.from(new Set(tasks.flatMap((t: any) => splitAssignees(t.assigned_to))))]
+  const visibleTasks = filterAssignee === 'all' ? sorted : sorted.filter((t: any) => splitAssignees(t.assigned_to).includes(filterAssignee))
   const categories: string[] = []
   for (const t of sorted) { const c = t.category || 'Other'; if (!categories.includes(c)) categories.push(c) }
 
@@ -886,12 +897,29 @@ function TasksTab({ propertyId, morId, mors, currentMor, onUpdateMor, property }
         <div className="w-full bg-slate-100 rounded-full h-2">
           <div className="bg-indigo-600 h-2 rounded-full transition-all" style={{ width: total > 0 ? `${(completed / total) * 100}%` : '0%' }} />
         </div>
+        {assignees.length > 1 && (
+          <div className="flex items-center gap-2 flex-wrap mt-3 pt-3 border-t border-slate-100">
+            <span className="text-xs text-slate-500 font-medium w-16">Assigned:</span>
+            {assignees.map((assignee: any) => (
+              <button
+                key={assignee}
+                onClick={() => setFilterAssignee(assignee)}
+                className={`text-xs px-3 py-1 rounded-full border transition ${
+                  filterAssignee === assignee ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-300 hover:border-indigo-400'
+                }`}
+              >
+                {assignee === 'all' ? 'All' : assignee}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {total === 0 ? (
         <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-8 text-center text-slate-500 text-sm">No prep items yet. Click “Add prep item”, or “Reset to template” to load the standard list.</div>
       ) : categories.map((cat) => {
-        const items = sorted.filter((t: any) => (t.category || 'Other') === cat)
+        const items = visibleTasks.filter((t: any) => (t.category || 'Other') === cat)
+        if (items.length === 0) return null
         return (
           <div key={cat} className="space-y-3 pt-5">
             <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-2">
@@ -918,7 +946,7 @@ function TasksTab({ propertyId, morId, mors, currentMor, onUpdateMor, property }
                         </span>
                         {task.description && <p className="mt-1 text-xs text-slate-500 line-clamp-2">{task.description}</p>}
                         <div className="mt-2 flex flex-wrap items-center gap-2">
-                          {task.assigned_to && <MetaChip icon={<Icon name="user" size={13} />}>{task.assigned_to}</MetaChip>}
+                          {splitAssignees(task.assigned_to).map((name: string) => <MetaChip key={name} icon={<Icon name="user" size={13} />}>{name}</MetaChip>)}
                           {task.due_date && <MetaChip icon={<Icon name="calendar" size={13} />}>{formatDate(task.due_date)}</MetaChip>}
                           {files.length > 0 && <MetaChip icon={<Icon name="paperclip" size={13} />}>{files.length}</MetaChip>}
                           {task.notes && <MetaChip icon={<Icon name="message" size={13} />}>Note</MetaChip>}
@@ -976,7 +1004,7 @@ function TasksTab({ propertyId, morId, mors, currentMor, onUpdateMor, property }
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Assigned to</label>
-                  <input type="text" placeholder="Name" value={task.assigned_to || ''} onChange={(e: any) => updateTask(task.id, { assigned_to: e.target.value })} className="w-full mt-1 border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400 outline-none" />
+                  <input type="text" placeholder="Name (separate two people with a comma)" value={task.assigned_to || ''} onChange={(e: any) => updateTask(task.id, { assigned_to: e.target.value })} className="w-full mt-1 border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400 outline-none" />
                 </div>
                 <div>
                   <label className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Due date</label>
@@ -1197,6 +1225,7 @@ function FindingsTab({ propertyId, morId, currentMor, property, onCompleteMor, o
   const [findings, setFindings] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [statusFilter, setStatusFilter] = useState('all')
+  const [assigneeFilter, setAssigneeFilter] = useState('all')
   const [openFindingId, setOpenFindingId] = useState<string | null>(null)
   const [selectedFindingIds, setSelectedFindingIds] = useState<string[]>([])
   const [bulkStatus, setBulkStatus] = useState('')
@@ -1536,7 +1565,13 @@ function FindingsTab({ propertyId, morId, currentMor, property, onCompleteMor, o
     status === 'Follow Up' ? 'amber' :
     status === 'In Progress' ? 'amber' :
     'red'
-  const visibleFindings = statusFilter === 'all' ? findings : findings.filter((f: any) => f.status === statusFilter)
+  // Assignee filter: a finding can be assigned to several people (comma-separated)
+  // and shows when filtering by any of them.
+  const findingAssignees = ['all', ...Array.from(new Set(findings.flatMap((f: any) => splitAssignees(f.assigned_to))))]
+  const visibleFindings = findings.filter((f: any) =>
+    (statusFilter === 'all' || f.status === statusFilter) &&
+    (assigneeFilter === 'all' || splitAssignees(f.assigned_to).includes(assigneeFilter))
+  )
 
   const toggleSelectFinding = (id: string) =>
     setSelectedFindingIds(ids => ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id])
@@ -2339,6 +2374,21 @@ function FindingsTab({ propertyId, morId, currentMor, property, onCompleteMor, o
         </div>
       )}
 
+      {findingAssignees.length > 1 && (
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-xs text-slate-500 font-medium">Assigned:</span>
+          {findingAssignees.map((a: any) => (
+            <button
+              key={a}
+              onClick={() => setAssigneeFilter(a)}
+              className={`text-xs px-3 py-1 rounded-full border transition ${assigneeFilter === a ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-300 hover:border-indigo-400'}`}
+            >
+              {a === 'all' ? 'All' : a}
+            </button>
+          ))}
+        </div>
+      )}
+
       {findings.length > 0 && (
         <div className="flex items-center gap-3 flex-wrap bg-white rounded-xl border border-slate-200 shadow-sm px-3.5 py-2.5">
           <label className="flex items-center gap-1.5 text-xs text-slate-600">
@@ -2396,7 +2446,7 @@ function FindingsTab({ propertyId, morId, currentMor, property, onCompleteMor, o
                     </div>
                     <p className="mt-1 text-sm text-slate-600 line-clamp-2">{preview || <span className="text-slate-400 italic">No description yet</span>}</p>
                     <div className="mt-2 flex flex-wrap items-center gap-2">
-                      {finding.assigned_to && <MetaChip icon={<Icon name="user" size={13} />}>{finding.assigned_to}</MetaChip>}
+                      {splitAssignees(finding.assigned_to).map((name: string) => <MetaChip key={name} icon={<Icon name="user" size={13} />}>{name}</MetaChip>)}
                       {finding.response ? <MetaChip icon={<Icon name="check" size={13} />}>Response drafted</MetaChip> : <MetaChip icon={<Icon name="alert" size={13} />}>No response</MetaChip>}
                       {finding.ca_comment && <MetaChip icon={<Icon name="flag" size={13} />}>CA comment</MetaChip>}
                       {files.length > 0 && <MetaChip icon={<Icon name="paperclip" size={13} />}>{files.length}</MetaChip>}
@@ -2446,7 +2496,7 @@ function FindingsTab({ propertyId, morId, currentMor, property, onCompleteMor, o
               </div>
               <div>
                 <label className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Assigned To</label>
-                <input type="text" value={f.assigned_to || ''} onChange={(e: any) => updateFinding(f.id, { assigned_to: e.target.value })} className="w-full mt-1 border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400 outline-none" />
+                <input type="text" placeholder="Name (separate two people with a comma)" value={f.assigned_to || ''} onChange={(e: any) => updateFinding(f.id, { assigned_to: e.target.value })} className="w-full mt-1 border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400 outline-none" />
               </div>
               {(f.ca_comment || f.status === 'Follow Up') && (
                 <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-3">
