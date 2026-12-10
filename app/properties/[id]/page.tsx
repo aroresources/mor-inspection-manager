@@ -852,7 +852,10 @@ function TasksTab({ propertyId, morId, mors, currentMor, onUpdateMor, property }
   // Assignee filter: an item can be assigned to several people (comma-separated)
   // and shows when filtering by any of them.
   const assignees = ['all', ...Array.from(new Set(tasks.flatMap((t: any) => splitAssignees(t.assigned_to))))]
-  const visibleTasks = filterAssignee === 'all' ? sorted : sorted.filter((t: any) => splitAssignees(t.assigned_to).includes(filterAssignee))
+  // If the filtered-on person no longer exists (e.g. they were just unassigned),
+  // fall back to "all" so the list can't get stuck empty with no way to reset.
+  const effectiveAssignee = assignees.includes(filterAssignee) ? filterAssignee : 'all'
+  const visibleTasks = effectiveAssignee === 'all' ? sorted : sorted.filter((t: any) => splitAssignees(t.assigned_to).includes(effectiveAssignee))
   const categories: string[] = []
   for (const t of sorted) { const c = t.category || 'Other'; if (!categories.includes(c)) categories.push(c) }
 
@@ -905,7 +908,7 @@ function TasksTab({ propertyId, morId, mors, currentMor, onUpdateMor, property }
                 key={assignee}
                 onClick={() => setFilterAssignee(assignee)}
                 className={`text-xs px-3 py-1 rounded-full border transition ${
-                  filterAssignee === assignee ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-300 hover:border-indigo-400'
+                  effectiveAssignee === assignee ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-300 hover:border-indigo-400'
                 }`}
               >
                 {assignee === 'all' ? 'All' : assignee}
@@ -1568,9 +1571,12 @@ function FindingsTab({ propertyId, morId, currentMor, property, onCompleteMor, o
   // Assignee filter: a finding can be assigned to several people (comma-separated)
   // and shows when filtering by any of them.
   const findingAssignees = ['all', ...Array.from(new Set(findings.flatMap((f: any) => splitAssignees(f.assigned_to))))]
+  // Fall back to "all" if the filtered-on person no longer exists, so the list
+  // can't get stuck empty with the assignee bar hidden.
+  const effectiveAssigneeFilter = findingAssignees.includes(assigneeFilter) ? assigneeFilter : 'all'
   const visibleFindings = findings.filter((f: any) =>
     (statusFilter === 'all' || f.status === statusFilter) &&
-    (assigneeFilter === 'all' || splitAssignees(f.assigned_to).includes(assigneeFilter))
+    (effectiveAssigneeFilter === 'all' || splitAssignees(f.assigned_to).includes(effectiveAssigneeFilter))
   )
 
   const toggleSelectFinding = (id: string) =>
@@ -2381,7 +2387,7 @@ function FindingsTab({ propertyId, morId, currentMor, property, onCompleteMor, o
             <button
               key={a}
               onClick={() => setAssigneeFilter(a)}
-              className={`text-xs px-3 py-1 rounded-full border transition ${assigneeFilter === a ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-300 hover:border-indigo-400'}`}
+              className={`text-xs px-3 py-1 rounded-full border transition ${effectiveAssigneeFilter === a ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-300 hover:border-indigo-400'}`}
             >
               {a === 'all' ? 'All' : a}
             </button>
