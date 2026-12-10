@@ -290,7 +290,7 @@ function DocumentsTab({ propertyId, morId }: any) {
     }
   }
 
-  const DOC_STATUSES = ['Not Started', 'In Progress', 'Uploaded', 'Submitted', 'Property']
+  const DOC_STATUSES = ['Not Started', 'In Progress', 'Uploaded', 'Submitted', 'Property', 'N/A']
   // Per-status tone, shared by the card accent strip and status badge.
   const docTone = (status: string, crossed: boolean): Tone =>
     crossed ? 'gray' :
@@ -298,17 +298,22 @@ function DocumentsTab({ propertyId, morId }: any) {
     status === 'Uploaded' ? 'blue' :
     status === 'Property' ? 'purple' :
     status === 'In Progress' ? 'amber' :
+    status === 'N/A' ? 'gray' :
     'slate'
 
   // Only items explicitly unchecked (is_required === false) count as crossed
   // off. A null/undefined is_required means "never set", so it stays visible.
   const isCrossedOff = (d: any) => d.is_required === false
+  // "N/A" = requested but doesn't apply to us (reason goes in Notes). Kept in the
+  // list, but excluded from the progress tally — neither outstanding nor a submission.
+  const isNA = (d: any) => d.status === 'N/A'
   const crossedOffCount = documents.filter(isCrossedOff).length
   const requiredDocs = documents.filter((d: any) => !isCrossedOff(d))
+  const countableDocs = requiredDocs.filter((d: any) => !isNA(d))
   // "Property" items are kept/printed at the property and intentionally not
   // uploaded to the portal, so they count as handled alongside "Submitted".
-  const completed = requiredDocs.filter((d: any) => d.status === 'Submitted' || d.status === 'Property').length
-  const total = requiredDocs.length
+  const completed = countableDocs.filter((d: any) => d.status === 'Submitted' || d.status === 'Property').length
+  const total = countableDocs.length
   const assignees = ['all', ...Array.from(new Set(documents.map((d: any) => d.assigned_to).filter(Boolean)))]
 
   const filteredDocs = documents.filter((d: any) => {
@@ -347,7 +352,7 @@ function DocumentsTab({ propertyId, morId }: any) {
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-3.5 space-y-2.5">
         <div className="flex items-center gap-2 flex-wrap">
           <span className="text-xs text-slate-500 font-medium w-16">Status:</span>
-          {['all', 'Not Started', 'In Progress', 'Uploaded', 'Submitted', 'Property', 'required'].map(status => (
+          {['all', 'Not Started', 'In Progress', 'Uploaded', 'Submitted', 'Property', 'N/A', 'required'].map(status => (
             <button
               key={status}
               onClick={() => setFilterStatus(status)}
@@ -418,6 +423,11 @@ function DocumentsTab({ propertyId, morId }: any) {
                     {files.length > 0 && <MetaChip icon={<Icon name="paperclip" size={13} />}>{files.length}</MetaChip>}
                     {doc.notes && <MetaChip icon={<Icon name="message" size={13} />}>Note</MetaChip>}
                   </div>
+                  {doc.status === 'N/A' && (
+                    <p className="mt-1.5 text-xs text-slate-500 italic">
+                      {doc.notes ? `N/A — ${doc.notes}` : 'N/A — add a reason in Notes'}
+                    </p>
+                  )}
                 </div>
               </CardBody>
             </Card>
@@ -467,8 +477,8 @@ function DocumentsTab({ propertyId, morId }: any) {
                 </div>
               </div>
               <div>
-                <label className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Notes</label>
-                <input type="text" placeholder="Notes" value={doc.notes || ''} onChange={(e: any) => updateDoc(doc.id, { notes: e.target.value })} className="w-full mt-1 border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400 outline-none" />
+                <label className="text-[11px] font-medium uppercase tracking-wide text-slate-400">{doc.status === 'N/A' ? 'Reason not applicable' : 'Notes'}</label>
+                <input type="text" placeholder={doc.status === 'N/A' ? 'Why this does not apply (e.g. waiting list closed, so no advertising required)' : 'Notes'} value={doc.notes || ''} onChange={(e: any) => updateDoc(doc.id, { notes: e.target.value })} className="w-full mt-1 border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400 outline-none" />
               </div>
               <div>
                 <label className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Files</label>
