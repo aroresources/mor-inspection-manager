@@ -208,9 +208,11 @@ function DocumentsTab({ propertyId, morId }: any) {
   }
 
   const updateDoc = async (id: any, updates: any) => {
+    // Apply locally first so controlled inputs track typing without waiting on
+    // the network (otherwise fast typing drops characters / jumps the caret).
+    setDocuments(docs => docs.map((d: any) => d.id === id ? { ...d, ...updates } : d))
     const { error } = await supabase.from('documents').update(updates).eq('id', id)
     if (error) { toast('Error saving document: ' + error.message, 'error'); return }
-    setDocuments(docs => docs.map((d: any) => d.id === id ? { ...d, ...updates } : d))
     if ('status' in updates) toast('Document status updated.', 'success')
   }
 
@@ -745,9 +747,11 @@ function TasksTab({ propertyId, morId, mors, currentMor, onUpdateMor, property }
   }
 
   const updateTask = async (id: any, updates: any) => {
+    // Apply locally first so controlled inputs track typing without waiting on
+    // the network (otherwise fast typing drops characters / jumps the caret).
+    setTasks(tasks => tasks.map((t: any) => t.id === id ? { ...t, ...updates } : t))
     const { error } = await supabase.from('tasks').update(updates).eq('id', id)
     if (error) { toast('Error saving task: ' + error.message, 'error'); return }
-    setTasks(tasks => tasks.map((t: any) => t.id === id ? { ...t, ...updates } : t))
     if (updates.completed === true) toast('Task completed.', 'success')
   }
 
@@ -1189,13 +1193,17 @@ function MeetingsTab({ propertyId, morId }: any) {
 // Keeps the cursor from jumping to the end while typing.
 function FindingTextarea({ value, onSave, ...props }: any) {
   const [local, setLocal] = useState(value || '')
-  useEffect(() => { setLocal(value || '') }, [value])
+  const focused = useRef(false)
+  // Only sync from props when the field isn't being edited, so an external
+  // value change can't overwrite what the user is actively typing.
+  useEffect(() => { if (!focused.current) setLocal(value || '') }, [value])
   return (
     <textarea
       {...props}
       value={local}
+      onFocus={() => { focused.current = true }}
       onChange={(e: any) => setLocal(e.target.value)}
-      onBlur={() => { if (local !== (value || '')) onSave(local) }}
+      onBlur={() => { focused.current = false; if (local !== (value || '')) onSave(local) }}
     />
   )
 }
@@ -1205,13 +1213,18 @@ function FindingTextarea({ value, onSave, ...props }: any) {
 function DebouncedFindingTextarea({ value, onSave, onType, delay = 1000, ...props }: any) {
   const [local, setLocal] = useState(value || '')
   const timerRef = useRef<any>(null)
-  useEffect(() => { setLocal(value || '') }, [value])
+  const focused = useRef(false)
+  // Only sync from props when the field isn't being edited. The debounced save
+  // feeds the parent (and thus `value`) back while typing; without this guard
+  // that round-trip can overwrite the most recent keystrokes.
+  useEffect(() => { if (!focused.current) setLocal(value || '') }, [value])
   // Cancel any pending save when the component unmounts.
   useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current) }, [])
   return (
     <textarea
       {...props}
       value={local}
+      onFocus={() => { focused.current = true }}
       onChange={(e: any) => {
         const v = e.target.value
         setLocal(v)
@@ -1219,6 +1232,7 @@ function DebouncedFindingTextarea({ value, onSave, onType, delay = 1000, ...prop
         if (timerRef.current) clearTimeout(timerRef.current)
         timerRef.current = setTimeout(() => onSave(v), delay)
       }}
+      onBlur={() => { focused.current = false }}
     />
   )
 }
@@ -1424,9 +1438,11 @@ function FindingsTab({ propertyId, morId, currentMor, property, onCompleteMor, o
   }
 
   const updateFinding = async (id: any, updates: any) => {
+    // Apply locally first so controlled inputs track typing without waiting on
+    // the network (otherwise fast typing drops characters / jumps the caret).
+    setFindings(findings => findings.map((f: any) => f.id === id ? { ...f, ...updates } : f))
     const { error } = await supabase.from('findings').update(updates).eq('id', id)
     if (error) { toast('Error saving finding: ' + error.message, 'error'); return error }
-    setFindings(findings => findings.map((f: any) => f.id === id ? { ...f, ...updates } : f))
     return null
   }
 
