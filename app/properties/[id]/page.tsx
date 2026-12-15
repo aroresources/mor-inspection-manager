@@ -1677,7 +1677,10 @@ function FindingsTab({ propertyId, morId, currentMor, property, onCompleteMor, o
           const { error: upErr } = await supabase.storage.from('mor-documents').upload(path, file, { upsert: true })
           if (!upErr) {
             const { data: urlData } = supabase.storage.from('mor-documents').getPublicUrl(path)
-            const existing = parseAttachmentUrls(currentMor?.findings_pdf_files)
+            // Read the current list fresh from the DB (not the possibly-stale
+            // currentMor prop) so a new scan always keeps every prior report.
+            const { data: moRow } = await supabase.from('mors').select('findings_pdf_files').eq('id', morId).maybeSingle()
+            const existing = parseAttachmentUrls(moRow?.findings_pdf_files)
             const { error: updErr } = await supabase.from('mors').update({ findings_pdf_files: serializeAttachmentUrls([...existing, urlData.publicUrl]) }).eq('id', morId)
             if (!updErr && onUpdateMor) onUpdateMor()
           }
@@ -1762,7 +1765,10 @@ function FindingsTab({ propertyId, morId, currentMor, property, onCompleteMor, o
           const { error: upErr } = await supabase.storage.from('mor-documents').upload(path, file, { upsert: true })
           if (!upErr) {
             const { data: urlData } = supabase.storage.from('mor-documents').getPublicUrl(path)
-            const existing = parseAttachmentUrls(currentMor?.findings_pdf_files)
+            // Read the current list fresh from the DB (not the possibly-stale
+            // currentMor prop) so the follow-up is kept alongside the original.
+            const { data: moRow } = await supabase.from('mors').select('findings_pdf_files').eq('id', morId).maybeSingle()
+            const existing = parseAttachmentUrls(moRow?.findings_pdf_files)
             const { error: updErr } = await supabase.from('mors').update({ findings_pdf_files: serializeAttachmentUrls([...existing, urlData.publicUrl]) }).eq('id', morId)
             if (!updErr && onUpdateMor) onUpdateMor()
           }
