@@ -242,8 +242,8 @@ export default function HouseRulesDocument({ propertyId, property, morId, onDirt
           <Field label="Entry notice (preventive maint.)" value={m('entryNotice')} onChange={x => setMerge('entryNotice', x)} placeholder="48 hours" />
           <Field label="Schedule of Charges location" value={m('scheduleChargesLocation')} onChange={x => setMerge('scheduleChargesLocation', x)} placeholder="available in the office" />
         </div>
-        <TextField label="Office hours" value={m('officeHours')} onChange={x => setMerge('officeHours', x)} placeholder="9:00 AM to 3:30 PM, Wednesday 10:00 AM to 2:00 PM. We are closed on Friday" />
-        <TextField label="Maintenance hours" value={m('maintenanceHours')} onChange={x => setMerge('maintenanceHours', x)} placeholder="9:00 AM to 3:30 PM, Monday through Friday" />
+        <TextField label="Office hours" value={m('officeHours')} onChange={x => setMerge('officeHours', x)} placeholder="9:00 AM to 4:00 PM, Monday through Friday" />
+        <TextField label="Maintenance hours" value={m('maintenanceHours')} onChange={x => setMerge('maintenanceHours', x)} placeholder="9:00 AM to 4:00 PM, Monday through Friday" />
       </Card>
 
       {/* Rent */}
