@@ -3,6 +3,7 @@ import { useEffect, useState, useRef } from 'react'
 import { supabase } from '../../../lib/supabase'
 import TspDocument from './TspDocument'
 import VawaDocument from './VawaDocument'
+import HouseRulesDocument from './HouseRulesDocument'
 import PreventiveMaintenanceTab from './PreventiveMaintenanceTab'
 import { addGeneratedToBinder } from '../../../lib/binder'
 import { useToast } from '../../components/ToastProvider'
@@ -704,7 +705,7 @@ function Info({ label, value }: any) {
 // Top-level tab: pick a document type, then mount the matching generator.
 // Each child owns its own state + dirty tracking; only one is mounted at a time.
 export default function PropertyDocumentsTab(props: any) {
-  type DocType = 'eiv' | 'tsp' | 'vawa' | 'pm'
+  type DocType = 'eiv' | 'tsp' | 'vawa' | 'hr' | 'pm'
   const [docType, setDocType] = useState<DocType>('eiv')
   const dirtyRef = useRef(false)
   const onDirtyChange = (d: boolean) => { dirtyRef.current = d; props.onDirtyChange?.(d) }
@@ -730,12 +731,14 @@ export default function PropertyDocumentsTab(props: any) {
           {tab('eiv', 'EIV Policies & Procedures')}
           {tab('tsp', 'Tenant Selection Plan')}
           {tab('vawa', 'VAWA Notices')}
+          {tab('hr', 'House Rules')}
         </div>
       </div>
       {docType === 'pm' && <PreventiveMaintenanceTab propertyId={props.propertyId} property={props.property} morId={props.morId} onSaved={props.onSaved} />}
       {docType === 'eiv' && <EivDocument {...props} onDirtyChange={onDirtyChange} />}
       {docType === 'tsp' && <TspDocument {...props} onDirtyChange={onDirtyChange} />}
       {docType === 'vawa' && <VawaDocument {...props} onDirtyChange={onDirtyChange} />}
+      {docType === 'hr' && <HouseRulesDocument {...props} onDirtyChange={onDirtyChange} />}
     </div>
   )
 }
