@@ -9,6 +9,7 @@ import { useToast } from '../../components/ToastProvider'
 import PropertyDocumentsTab from './PropertyDocumentsTab'
 import { Card, CardBody, StatusBadge, MetaChip, Button, SectionCard, Drawer, SortableList, SortableRow, DragHandle, Icon, FileDrop, type Tone } from '../../components/ui'
 import { parseDate, formatDate } from '../../../lib/dateUtils'
+import { OCCUPANCY_OPTIONS, PROGRAM_OPTIONS } from '../../../lib/propertyProfile'
 import {
   MorEvent, MorEventType, EVENT_LABELS, newEventId, synthesizeLog,
   mirrorColumnsFromLog, deriveWorkflow, isDueType, isSubmitType,
@@ -3122,6 +3123,55 @@ const uploadSchedulingFiles = async (fileList: FileList | null) => {
                   <p className="text-sm font-medium text-gray-800">{property.risk_classification || '—'}</p>
                 )}
               </div>
+
+              <div className="md:col-span-2 mt-2 pt-4 border-t border-gray-100">
+                <h3 className="text-sm font-semibold text-gray-700">Document defaults</h3>
+                <p className="text-xs text-gray-400">Entered once here and shared by the Tenant Selection Plan, House Rules and EIV generators. Each document can still override them.</p>
+              </div>
+
+              <div>
+                <label className="block text-xs text-gray-500 mb-1">Occupancy type</label>
+                {editing ? (
+                  <select value={form.occupancy_type || ''} onChange={(e: any) => setForm({ ...form, occupancy_type: e.target.value || null })} className="w-full border border-gray-300 rounded px-3 py-2 text-sm">
+                    <option value="">Select…</option>
+                    {OCCUPANCY_OPTIONS.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
+                  </select>
+                ) : (
+                  <p className="text-sm font-medium text-gray-800">{OCCUPANCY_OPTIONS.find(o => o.id === property.occupancy_type)?.label || '—'}</p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs text-gray-500 mb-1">Program</label>
+                {editing ? (
+                  <select value={form.program_type || ''} onChange={(e: any) => setForm({ ...form, program_type: e.target.value || null })} className="w-full border border-gray-300 rounded px-3 py-2 text-sm">
+                    <option value="">Select…</option>
+                    {PROGRAM_OPTIONS.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
+                  </select>
+                ) : (
+                  <p className="text-sm font-medium text-gray-800">{PROGRAM_OPTIONS.find(o => o.id === property.program_type)?.label || '—'}</p>
+                )}
+              </div>
+
+              {[
+                { label: 'State', field: 'state', ph: 'e.g. PA' },
+                { label: 'Property / office phone', field: 'phone', ph: 'e.g. 570-454-0833' },
+                { label: 'HAP contract #', field: 'hap_contract_no', ph: '' },
+                { label: 'Number of units', field: 'num_units', ph: '' },
+                { label: 'Managing agent', field: 'managing_agent', ph: 'defaults to the management company' },
+                { label: 'Default effective date', field: 'doc_effective_date', ph: 'e.g. 1/1/2027' },
+              ].map(({ label, field, ph }) => (
+                <div key={field}>
+                  <label className="block text-xs text-gray-500 mb-1">{label}</label>
+                  {editing ? (
+                    <input type="text" value={form[field] || ''} placeholder={ph} onChange={(e: any) => setForm({ ...form, [field]: e.target.value })} className="w-full border border-gray-300 rounded px-3 py-2 text-sm" />
+                  ) : (
+                    <p className="text-sm font-medium text-gray-800">{property[field] || '—'}</p>
+                  )}
+                </div>
+              ))}
+
+              <div className="md:col-span-2 mt-2 pt-4 border-t border-gray-100" />
 
               <div>
                 <label className="block text-xs text-gray-500 mb-1">Scheduled MOR Date</label>

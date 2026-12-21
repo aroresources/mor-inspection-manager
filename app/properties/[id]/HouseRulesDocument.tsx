@@ -10,6 +10,7 @@ import {
   composeHouseRules, hrSectionText, resolveHr, HR_SECTION_LIST,
   type HouseRulesSettings, type HrOccupancy, type HrProgram, type HrSmoking, type HrPetPolicy,
 } from '../../../lib/houseRulesTemplate'
+import { occupancyLabel, programLabel } from '../../../lib/propertyProfile'
 
 const esc = (x: any) => String(x ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const uid = () => { try { if (typeof crypto !== 'undefined' && (crypto as any).randomUUID) return (crypto as any).randomUUID() } catch {} return `${Date.now()}-${Math.random().toString(36).slice(2, 7)}` }
@@ -97,8 +98,8 @@ export default function HouseRulesDocument({ propertyId, property, morId, onDirt
   // ---- header content shared by Word + PDF --------------------------------
   const v = resolveHr(s, property)
   const sigCount = Math.max(1, parseInt(m('numAdultSignatures') || '2', 10) || 2)
-  const effectiveDate = m('effectiveDate') || '[__/__/____]'
-  const programLabel = PROGRAMS.find(x => x.id === v.program)?.label || ''
+  const effectiveDate = m('effectiveDate') || property?.doc_effective_date || '[__/__/____]'
+  const programName = PROGRAMS.find(x => x.id === v.program)?.label || ''
   const incorporationText = `These house rules are incorporated into the lease executed or renewed this day between the managing agent and the resident. By signing below, each adult household member acknowledges receiving a copy of these House Rules. Effective date: ${effectiveDate}.`
 
   // ---- PDF (print window) -------------------------------------------------
@@ -116,7 +117,7 @@ export default function HouseRulesDocument({ propertyId, property, morId, onDirt
     for (let i = 0; i < sigCount; i++) body += `<tr><td class="line">&nbsp;</td><td class="lbl">Resident</td><td class="line short">&nbsp;</td><td class="lbl">Date</td></tr>`
     body += `<tr><td class="line">&nbsp;</td><td class="lbl">Management</td><td class="line short">&nbsp;</td><td class="lbl">Date</td></tr>`
     body += `</tbody></table>`
-    body += `<p class="welcome">Welcome to ${esc(v.name)}${programLabel ? ` — a ${esc(programLabel)} property` : ''}.</p>`
+    body += `<p class="welcome">Welcome to ${esc(v.name)}${programName ? ` — a ${esc(programName)} property` : ''}.</p>`
     for (const sec of secs) {
       body += `<h2>${esc(sec.title)}</h2>`
       for (const b of sec.blocks) {
@@ -168,7 +169,7 @@ export default function HouseRulesDocument({ propertyId, property, morId, onDirt
     ] })
     for (let i = 0; i < sigCount; i++) children.push(sigLine('Resident'))
     children.push(sigLine('Management'))
-    children.push(new Paragraph({ spacing: { before: 200, after: 160 }, children: [new TextRun({ text: `Welcome to ${v.name}${programLabel ? ` — a ${programLabel} property` : ''}.`, italics: true, size: 20, color: '4338CA' })] }))
+    children.push(new Paragraph({ spacing: { before: 200, after: 160 }, children: [new TextRun({ text: `Welcome to ${v.name}${programName ? ` — a ${programName} property` : ''}.`, italics: true, size: 20, color: '4338CA' })] }))
 
     for (const sec of secs) {
       children.push(new Paragraph({ spacing: { before: 240, after: 100 }, border: { bottom: { color: 'C7C7DD', space: 1, style: BorderStyle.SINGLE, size: 6 } }, children: [new TextRun({ text: sec.title, bold: true, size: 24, color: BRAND })] }))
@@ -221,15 +222,15 @@ export default function HouseRulesDocument({ propertyId, property, morId, onDirt
       {/* Property & program */}
       <Card title="Property & program">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <Select label="Occupancy type" value={v.occupancy} onChange={x => setS(p => ({ ...p, occupancy: x as HrOccupancy }))} options={OCCUPANCIES} />
-          <Select label="Program" value={v.program} onChange={x => setS(p => ({ ...p, program: x as HrProgram }))} options={PROGRAMS} />
-          <Field label="State" value={m('state')} onChange={x => setMerge('state', x)} placeholder={v.state || 'e.g. PA (auto from address)'} />
-          <Field label="Managing agent" value={m('managingAgent')} onChange={x => setMerge('managingAgent', x)} placeholder={property?.companies?.name || 'managing agent'} />
-          <Field label="Office phone" value={m('officePhone')} onChange={x => setMerge('officePhone', x)} placeholder="(___) ___-____" />
-          <Field label="Effective date" value={m('effectiveDate')} onChange={x => setMerge('effectiveDate', x)} placeholder="__/__/____" />
+          <InheritSelect label="Occupancy type" value={s.occupancy || ''} inheritLabel={occupancyLabel(property?.occupancy_type)} onChange={x => setS(p => ({ ...p, occupancy: (x || undefined) as HrOccupancy | undefined }))} options={OCCUPANCIES} />
+          <InheritSelect label="Program" value={s.program || ''} inheritLabel={programLabel(property?.program_type)} onChange={x => setS(p => ({ ...p, program: (x || undefined) as HrProgram | undefined }))} options={PROGRAMS} />
+          <Field label="State" value={m('state')} onChange={x => setMerge('state', x)} placeholder={v.state ? `${v.state} (inherited)` : 'e.g. PA'} />
+          <Field label="Managing agent" value={m('managingAgent')} onChange={x => setMerge('managingAgent', x)} placeholder={`${v.managingAgent} (inherited)`} />
+          <Field label="Office phone" value={m('officePhone')} onChange={x => setMerge('officePhone', x)} placeholder={v.officePhone ? `${v.officePhone} (inherited)` : '(___) ___-____'} />
+          <Field label="Effective date" value={m('effectiveDate')} onChange={x => setMerge('effectiveDate', x)} placeholder={property?.doc_effective_date ? `${property.doc_effective_date} (inherited)` : '__/__/____'} />
           <Field label="# adult signature lines" value={m('numAdultSignatures')} onChange={x => setMerge('numAdultSignatures', x)} placeholder="2" />
         </div>
-        <p className="text-xs text-slate-400 mt-2">Name and address come from the property record (edit on the Overview tab). {noFee && <span className="text-amber-600">This program may not charge late or returned-check fees — those are omitted automatically.</span>}</p>
+        <p className="text-xs text-slate-400 mt-2">Name and address come from the property record. Occupancy, program, state, phone, managing agent and effective date are inherited from the property’s Document defaults (Overview tab) — leave a field blank / on “Inherit” to use the shared value, or set it to override here. {noFee && <span className="text-amber-600">This program may not charge late or returned-check fees — those are omitted automatically.</span>}</p>
       </Card>
 
       {/* Office & maintenance */}
@@ -464,6 +465,17 @@ function Select({ label, value, onChange, options }: { label: string; value: str
     <label className="block">
       <span className="text-xs font-medium text-slate-500">{label}</span>
       <select className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm bg-white" value={value} onChange={e => onChange(e.target.value)}>
+        {options.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
+      </select>
+    </label>
+  )
+}
+function InheritSelect({ label, value, onChange, options, inheritLabel }: { label: string; value: string; onChange: (v: string) => void; options: { id: string; label: string }[]; inheritLabel?: string }) {
+  return (
+    <label className="block">
+      <span className="text-xs font-medium text-slate-500">{label}</span>
+      <select className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm bg-white" value={value} onChange={e => onChange(e.target.value)}>
+        <option value="">{inheritLabel ? `Inherit from property (${inheritLabel})` : 'Inherit from property'}</option>
         {options.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
       </select>
     </label>

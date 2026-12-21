@@ -237,7 +237,7 @@ function EivDocument({ propertyId, property, morId, onDirtyChange }: any) {
   const merge: Record<string, string> = {
     sitename: property?.name || '',
     address: property?.address || '',
-    phone: settings.merge?.phone || '',
+    phone: settings.merge?.phone || property?.phone || '',
     company: property?.companies?.name || '',
     hotmaDate: settings.merge?.hotmaDate || 'January 1, 2025',
   }

@@ -14,6 +14,7 @@ import {
   type ResolvedListItem, type UnitSizeRow, type TspCustomItem,
 } from '../../../lib/tspTemplate'
 import { TSP_CITES, TSP_FN_BY_KEY } from '../../../lib/tspFootnotes'
+import { propertyProfile, toTspProgram, occupancyLabel, programLabel } from '../../../lib/propertyProfile'
 
 // ---- small helpers ---------------------------------------------------------
 const esc = (s: any) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -185,28 +186,46 @@ export default function TspDocument({ propertyId, property, morId, onDirtyChange
     } catch (e: any) { toast('Could not read that file. ' + (e?.message || ''), 'error') }
   }
 
+  // ---- shared Property Info inheritance ------------------------------------
+  // Occupancy / program / state and some identity fields are entered once on the
+  // Overview tab; the TSP inherits them unless overridden here.
+  const prof = propertyProfile(property)
+  const effDemo = (s.demo || prof.occupancy || 'family') as TspDemo
+  const effProgram = (s.program || toTspProgram(prof.program) || 'section8') as TspProgram
+  const effState = (s.state || (/nj|new jersey/i.test(prof.state) ? 'nj' : 'other')) as TspState
+
   // ---- effective settings used for generation ------------------------------
-  const effSettings = (): TspSettings => ({
-    ...s,
-    merge: { propertyName: property?.name || '', ...(s.merge || {}) },
-    // Note: income limit is derived from the HAP date inside composeTsp.
-  })
+  const effSettings = (): TspSettings => {
+    const userMerge = Object.fromEntries(Object.entries(s.merge || {}).filter(([, val]) => val !== '' && val != null))
+    return {
+      ...s,
+      demo: effDemo, program: effProgram, state: effState,
+      merge: {
+        propertyName: property?.name || '',
+        hapContractNo: prof.hapContractNo,
+        numberOfUnits: prof.numUnits,
+        effectiveDate: prof.effectiveDate,
+        ...userMerge,
+      },
+      // Note: income limit is derived from the HAP date inside composeTsp.
+    }
+  }
 
   // Identity rows shown on the cover.
   const coverRows = (): [string, string][] => {
-    const prog = PROGRAMS.find(p => p.id === s.program)?.label || ''
-    const demo = DEMOS.find(d => d.id === s.demo)?.label || ''
-    const st = s.state === 'nj' ? 'New Jersey' : (m('stateName') || 'Other')
+    const prog = PROGRAMS.find(p => p.id === effProgram)?.label || ''
+    const demo = DEMOS.find(d => d.id === effDemo)?.label || ''
+    const st = effState === 'nj' ? 'New Jersey' : (prof.state || m('stateName') || 'Other')
     return [
       ['Property', property?.name || m('propertyName') || ''],
       ['Program', prog],
       ['Occupancy designation', demo + (m('occupancyBasis') ? ` — ${m('occupancyBasis')}` : '')],
       ['State', st],
       ['HUD project no.', property?.section8_number || m('hudProjectNo')],
-      ['HAP contract no.', m('hapContractNo')],
+      ['HAP contract no.', m('hapContractNo') || prof.hapContractNo],
       ['Initial HAP effective date', m('hapEffectiveDate')],
-      ['Number of units', m('numberOfUnits')],
-      ['Effective date', m('effectiveDate') || new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })],
+      ['Number of units', m('numberOfUnits') || prof.numUnits],
+      ['Effective date', m('effectiveDate') || prof.effectiveDate || new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })],
     ].filter(([, v]) => v) as [string, string][]
   }
 
@@ -335,7 +354,7 @@ export default function TspDocument({ propertyId, property, morId, onDirtyChange
 
   if (loading) return <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6 text-slate-500">Loading…</div>
 
-  const stateOther = s.state !== 'nj'
+  const stateOther = effState !== 'nj'
   const incomeOther = s.choices?.incomeTargetingMethod === 'other'
   const derivedLimit = deriveIncomeLimit(s.merge?.hapEffectiveDate)
   const transfersAllowed = s.choices?.inHouseTransferPolicy === 'transfer_list'
@@ -365,15 +384,16 @@ export default function TspDocument({ propertyId, property, morId, onDirtyChange
       {/* Identity / cover */}
       <Card title="Property & program">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <Select label="Occupancy" value={s.demo || 'family'} onChange={v => setS(p => ({ ...p, demo: v as TspDemo }))} options={DEMOS} />
-          <Select label="State module" value={s.state || 'other'} onChange={v => setS(p => ({ ...p, state: v as TspState }))} options={STATES} />
-          <Select label="Program" value={s.program || 'section8'} onChange={v => setS(p => ({ ...p, program: v as TspProgram }))} options={PROGRAMS} />
-          <Field label="HAP contract no." value={m('hapContractNo')} onChange={v => setMerge('hapContractNo', v)} />
+          <InheritSelect label="Occupancy" value={s.demo || ''} inheritLabel={occupancyLabel(prof.occupancy)} onChange={v => setS(p => ({ ...p, demo: (v || undefined) as TspDemo | undefined }))} options={DEMOS} />
+          <InheritSelect label="State module" value={s.state || ''} inheritLabel={prof.state ? (/nj|new jersey/i.test(prof.state) ? 'New Jersey' : `${prof.state} — standard`) : ''} onChange={v => setS(p => ({ ...p, state: (v || undefined) as TspState | undefined }))} options={STATES} />
+          <InheritSelect label="Program" value={s.program || ''} inheritLabel={programLabel(prof.program)} onChange={v => setS(p => ({ ...p, program: (v || undefined) as TspProgram | undefined }))} options={PROGRAMS} />
+          <Field label="HAP contract no." value={m('hapContractNo')} onChange={v => setMerge('hapContractNo', v)} placeholder={prof.hapContractNo ? `${prof.hapContractNo} (inherited)` : ''} />
           <Field label="Initial HAP effective date" value={m('hapEffectiveDate')} onChange={v => setMerge('hapEffectiveDate', v)} placeholder="e.g. 7/1/1983" />
-          <Field label="Number of units" value={m('numberOfUnits')} onChange={v => setMerge('numberOfUnits', v)} />
+          <Field label="Number of units" value={m('numberOfUnits')} onChange={v => setMerge('numberOfUnits', v)} placeholder={prof.numUnits ? `${prof.numUnits} (inherited)` : ''} />
           <Field label="Occupancy authorizing document" value={m('occupancyBasis')} onChange={v => setMerge('occupancyBasis', v)} placeholder="HAP / Regulatory Agreement / designation" />
-          <Field label="Effective date" value={m('effectiveDate')} onChange={v => setMerge('effectiveDate', v)} placeholder="defaults to today" />
+          <Field label="Effective date" value={m('effectiveDate')} onChange={v => setMerge('effectiveDate', v)} placeholder={prof.effectiveDate ? `${prof.effectiveDate} (inherited)` : 'defaults to today'} />
         </div>
+        <p className="text-xs text-slate-400 mt-2">Occupancy, program, state, HAP contract #, # of units and effective date are inherited from the property’s Document defaults (Overview tab) — leave a field on “Inherit” / blank to use the shared value, or set it to override here.</p>
         <label className="block mt-3">
           <span className="text-xs font-medium text-slate-500">Other preferences</span>
           <textarea className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" rows={2} value={m('otherPreferences')} placeholder="This property has no other preferences." onChange={e => setMerge('otherPreferences', e.target.value)} />
@@ -552,6 +572,17 @@ function Field({ label, value, onChange, placeholder }: { label: string; value: 
     <label className="block">
       <span className="text-xs font-medium text-slate-500">{label}</span>
       <input className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm" value={value} placeholder={placeholder} onChange={e => onChange(e.target.value)} />
+    </label>
+  )
+}
+function InheritSelect({ label, value, onChange, options, inheritLabel }: { label: string; value: string; onChange: (v: string) => void; options: { id: string; label: string }[]; inheritLabel?: string }) {
+  return (
+    <label className="block">
+      <span className="text-xs font-medium text-slate-500">{label}</span>
+      <select className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm bg-white" value={value} onChange={e => onChange(e.target.value)}>
+        <option value="">{inheritLabel ? `Inherit from property (${inheritLabel})` : 'Inherit from property'}</option>
+        {options.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
+      </select>
     </label>
   )
 }

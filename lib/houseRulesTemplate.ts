@@ -84,9 +84,13 @@ export function resolveHr(s: HouseRulesSettings, property: any) {
   }
   const flag = (k: string, d = false) => (s.flags?.[k] === undefined ? d : !!s.flags![k])
 
-  const occupancy: HrOccupancy = s.occupancy || 'family'
-  const program: HrProgram = s.program || 'section8'
-  const state = m('state', '') || parseStateFromAddress(P.address) || ''
+  // Occupancy/program inherit from the shared Property Info unless overridden
+  // here. The property profile may use "elderly"; House Rules treats elderly and
+  // elderly/disabled the same (both must allow common household pets).
+  const occRaw = s.occupancy || P.occupancy_type || 'family'
+  const occupancy: HrOccupancy = occRaw === 'family' ? 'family' : 'elderly_disabled'
+  const program: HrProgram = (s.program || P.program_type || 'section8') as HrProgram
+  const state = m('state', '') || P.state || parseStateFromAddress(P.address) || ''
   const isCT = /connecticut|\bct\b/i.test(state)
   const noFee = NO_FEE_PROGRAMS.includes(program)
 
@@ -99,8 +103,8 @@ export function resolveHr(s: HouseRulesSettings, property: any) {
     m, flag, occupancy, program, state, isCT, noFee, petPolicy,
     name: m('propertyName', P.name || 'the property'),
     address: m('propertyAddress', P.address || ''),
-    managingAgent: m('managingAgent', P.companies?.name || 'the managing agent'),
-    officePhone: m('officePhone', ''),
+    managingAgent: m('managingAgent', P.managing_agent || P.companies?.name || 'the managing agent'),
+    officePhone: m('officePhone', P.phone || ''),
     smoking: (s.choices?.smokingPolicy || 'common_areas') as HrSmoking,
     report18: (s.choices?.report18 || 'within_60') as HrReport18,
     partial: (s.choices?.partialPayments || 'not_accepted') as HrPartial,
