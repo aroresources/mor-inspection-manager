@@ -49,8 +49,10 @@ export default function HouseRulesDocument({ propertyId, property, morId, onDirt
     setLoading(true)
     const { data } = await supabase.from('property_doc_settings')
       .select('*').eq('property_id', propertyId).eq('doc_type', 'house_rules').maybeSingle()
+    // No occupancy/program here — leave them unset so a new document inherits
+    // from the property's Document defaults until the user overrides.
     const loaded: HouseRulesSettings = (data?.settings as HouseRulesSettings) || {
-      occupancy: 'family', program: 'section8', merge: {}, flags: {}, choices: {},
+      merge: {}, flags: {}, choices: {},
     }
     if (!loaded.merge) loaded.merge = {}
     setS(loaded); setSaved(loaded); setLoading(false)

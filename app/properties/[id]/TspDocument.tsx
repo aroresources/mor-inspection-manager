@@ -99,8 +99,9 @@ export default function TspDocument({ propertyId, property, morId, onDirtyChange
     setLoading(true)
     const { data } = await supabase.from('property_doc_settings')
       .select('*').eq('property_id', propertyId).eq('doc_type', 'tsp').maybeSingle()
+    // No demo/state/program here — leave them unset so a new plan inherits from
+    // the property's Document defaults until the user overrides.
     const loaded: TspSettings = (data?.settings as TspSettings) || {
-      demo: 'family', state: 'other', program: 'section8',
       flags: { arrestsAsFactor: true, drugEvictionBar: true },
       merge: {}, unitSizeRows: TSP_DEFAULT_UNIT_SIZE,
     }
