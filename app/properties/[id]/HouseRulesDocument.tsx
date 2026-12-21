@@ -227,12 +227,11 @@ export default function HouseRulesDocument({ propertyId, property, morId, onDirt
           <InheritSelect label="Occupancy type" value={s.occupancy || ''} inheritLabel={occupancyLabel(property?.occupancy_type)} onChange={x => setS(p => ({ ...p, occupancy: (x || undefined) as HrOccupancy | undefined }))} options={OCCUPANCIES} />
           <InheritSelect label="Program" value={s.program || ''} inheritLabel={programLabel(property?.program_type)} onChange={x => setS(p => ({ ...p, program: (x || undefined) as HrProgram | undefined }))} options={PROGRAMS} />
           <Field label="State" value={m('state')} onChange={x => setMerge('state', x)} placeholder={v.state ? `${v.state} (inherited)` : 'e.g. PA'} />
-          <Field label="Managing agent" value={m('managingAgent')} onChange={x => setMerge('managingAgent', x)} placeholder={`${v.managingAgent} (inherited)`} />
           <Field label="Office phone" value={m('officePhone')} onChange={x => setMerge('officePhone', x)} placeholder={v.officePhone ? `${v.officePhone} (inherited)` : '(___) ___-____'} />
           <Field label="Effective date" value={m('effectiveDate')} onChange={x => setMerge('effectiveDate', x)} placeholder={property?.doc_effective_date ? `${property.doc_effective_date} (inherited)` : '__/__/____'} />
           <Field label="# adult signature lines" value={m('numAdultSignatures')} onChange={x => setMerge('numAdultSignatures', x)} placeholder="2" />
         </div>
-        <p className="text-xs text-slate-400 mt-2">Name and address come from the property record. Occupancy, program, state, phone, managing agent and effective date are inherited from the property’s Document defaults (Overview tab) — leave a field blank / on “Inherit” to use the shared value, or set it to override here. {noFee && <span className="text-amber-600">This program may not charge late or returned-check fees — those are omitted automatically.</span>}</p>
+        <p className="text-xs text-slate-400 mt-2">Name, address and managing agent (the management company) come from the property record. Occupancy, program, state, phone and effective date are inherited from the property’s Document defaults (Overview tab) — leave a field blank / on “Inherit” to use the shared value, or set it to override here. {noFee && <span className="text-amber-600">This program may not charge late or returned-check fees — those are omitted automatically.</span>}</p>
       </Card>
 
       {/* Office & maintenance */}

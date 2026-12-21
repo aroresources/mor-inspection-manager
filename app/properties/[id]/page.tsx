@@ -3158,7 +3158,6 @@ const uploadSchedulingFiles = async (fileList: FileList | null) => {
                 { label: 'Property / office phone', field: 'phone', ph: 'e.g. 570-454-0833' },
                 { label: 'HAP contract #', field: 'hap_contract_no', ph: '' },
                 { label: 'Number of units', field: 'num_units', ph: '' },
-                { label: 'Managing agent', field: 'managing_agent', ph: 'defaults to the management company' },
                 { label: 'Default effective date', field: 'doc_effective_date', ph: 'e.g. 1/1/2027' },
               ].map(({ label, field, ph }) => (
                 <div key={field}>

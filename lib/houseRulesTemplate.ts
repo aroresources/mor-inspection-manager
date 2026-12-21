@@ -103,7 +103,7 @@ export function resolveHr(s: HouseRulesSettings, property: any) {
     m, flag, occupancy, program, state, isCT, noFee, petPolicy,
     name: m('propertyName', P.name || 'the property'),
     address: m('propertyAddress', P.address || ''),
-    managingAgent: m('managingAgent', P.managing_agent || P.companies?.name || 'the managing agent'),
+    managingAgent: P.companies?.name || P.managing_agent || 'the managing agent',
     officePhone: m('officePhone', P.phone || ''),
     smoking: (s.choices?.smokingPolicy || 'common_areas') as HrSmoking,
     report18: (s.choices?.report18 || 'within_60') as HrReport18,
