@@ -448,13 +448,16 @@ function DocumentsTab({ propertyId, morId }: any) {
                     {splitAssignees(doc.assigned_to).map((name: string) => <MetaChip key={name} icon={<Icon name="user" size={13} />}>{name}</MetaChip>)}
                     {doc.due_date && <MetaChip icon={<Icon name="calendar" size={13} />}>{formatDate(doc.due_date)}</MetaChip>}
                     {files.length > 0 && <MetaChip icon={<Icon name="paperclip" size={13} />}>{files.length}</MetaChip>}
-                    {doc.notes && <MetaChip icon={<Icon name="message" size={13} />}>Note</MetaChip>}
+                    {(() => { const n = parseTaskNotes(doc.notes).length; return n > 0 ? <MetaChip icon={<Icon name="message" size={13} />}>{n === 1 ? 'Note' : `${n} notes`}</MetaChip> : null })()}
                   </div>
-                  {doc.status === 'N/A' && (
-                    <p className="mt-1.5 text-xs text-slate-500 italic">
-                      {doc.notes ? `N/A — ${doc.notes}` : 'N/A — add a reason in Notes'}
-                    </p>
-                  )}
+                  {doc.status === 'N/A' && (() => {
+                    const reason = parseTaskNotes(doc.notes).map((n: any) => n.text).filter(Boolean).join('; ')
+                    return (
+                      <p className="mt-1.5 text-xs text-slate-500 italic">
+                        {reason ? `N/A — ${reason}` : 'N/A — add a reason in Notes'}
+                      </p>
+                    )
+                  })()}
                 </div>
               </CardBody>
             </Card>
@@ -504,10 +507,39 @@ function DocumentsTab({ propertyId, morId }: any) {
                   <input type="date" value={doc.due_date || ''} onChange={(e: any) => updateDoc(doc.id, { due_date: e.target.value })} className="w-full mt-1 border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400 outline-none" />
                 </div>
               </div>
-              <div>
-                <label className="text-[11px] font-medium uppercase tracking-wide text-slate-400">{doc.status === 'N/A' ? 'Reason not applicable' : 'Notes'}</label>
-                <input type="text" placeholder={doc.status === 'N/A' ? 'Why this does not apply (e.g. waiting list closed, so no advertising required)' : 'Notes'} value={doc.notes || ''} onChange={(e: any) => updateDoc(doc.id, { notes: e.target.value })} className="w-full mt-1 border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400 outline-none" />
-              </div>
+              {(() => {
+                const notes = parseTaskNotes(doc.notes)
+                const saveNotes = (arr: PrepNote[]) => updateDoc(doc.id, { notes: serializeTaskNotes(arr.map(n => n.id === 'legacy' ? { ...n, id: newNoteId() } : n)) })
+                const addNote = () => saveNotes([...notes, { id: newNoteId(), date: new Date().toISOString().slice(0, 10), text: '' }])
+                const removeNote = (idx: number) => saveNotes(notes.filter((_, i) => i !== idx))
+                const setDate = (idx: number, date: string) => saveNotes(notes.map((n, i) => i === idx ? { ...n, date } : n))
+                const setText = (idx: number, text: string) => saveNotes(notes.map((n, i) => i === idx ? { ...n, text } : n))
+                const isNA = doc.status === 'N/A'
+                return (
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <label className="text-[11px] font-medium uppercase tracking-wide text-slate-400">{isNA ? 'Notes / reason not applicable' : 'Notes'}</label>
+                      <button onClick={addNote} className="text-xs font-medium text-indigo-600 hover:text-indigo-800"><Icon name="plus" size={12} /> Add note</button>
+                    </div>
+                    {isNA && <p className="mt-1 text-[11px] text-slate-400">Add the reason this item doesn’t apply as a note (e.g. waiting list closed, so no advertising required).</p>}
+                    {notes.length === 0 ? (
+                      <p className="mt-1 text-xs text-slate-400">No notes yet. Click “Add note” to start one.</p>
+                    ) : (
+                      <div className="mt-1 space-y-2">
+                        {notes.map((note, idx) => (
+                          <div key={note.id} className="rounded-lg border border-slate-200 p-2.5">
+                            <div className="flex items-center justify-between gap-2 mb-1.5">
+                              <input type="date" value={note.date || ''} onChange={(e: any) => setDate(idx, e.target.value)} className="border border-slate-200 rounded-md px-2 py-1 text-xs text-slate-600 focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400 outline-none" />
+                              <button onClick={() => removeNote(idx)} className="text-slate-300 hover:text-red-500" title="Remove note"><Icon name="trash" size={14} /></button>
+                            </div>
+                            <textarea key={note.id + '-text'} defaultValue={note.text || ''} onBlur={(e: any) => { if (e.target.value !== (note.text || '')) setText(idx, e.target.value) }} rows={2} placeholder="Write a note…" className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400 outline-none" />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )
+              })()}
               <div>
                 <label className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Files</label>
                 <div
@@ -2329,25 +2361,6 @@ function FindingsTab({ propertyId, morId, currentMor, property, onCompleteMor, o
         )
       })()}
 
-      {/* MOR Notes */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
-        <label className="block text-[11px] font-medium uppercase tracking-wide text-slate-400 mb-1">Notes</label>
-        <textarea
-          key={morId}
-          defaultValue={currentMor?.notes || ''}
-          onBlur={async (e: any) => {
-            if (!morId) return
-            if (e.target.value === (currentMor?.notes || '')) return
-            const { error } = await supabase.from('mors').update({ notes: e.target.value || null }).eq('id', morId)
-            if (error) { toast('Could not save notes — make sure the mor_activity_log.sql migration has been run. (' + error.message + ')', 'error'); return }
-            if (onUpdateMor) onUpdateMor()
-          }}
-          rows={3}
-          placeholder="Notes about this MOR..."
-          className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400 outline-none"
-        />
-      </div>
-
       {/* MOR Documents — e.g. the closing letter. */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
         <label className="block text-[11px] font-medium uppercase tracking-wide text-slate-400 mb-2">Documents</label>
@@ -2569,6 +2582,7 @@ function FindingsTab({ propertyId, morId, currentMor, property, onCompleteMor, o
                       {finding.response ? <MetaChip icon={<Icon name="check" size={13} />}>Response drafted</MetaChip> : <MetaChip icon={<Icon name="alert" size={13} />}>No response</MetaChip>}
                       {finding.ca_comment && <MetaChip icon={<Icon name="flag" size={13} />}>CA comment</MetaChip>}
                       {files.length > 0 && <MetaChip icon={<Icon name="paperclip" size={13} />}>{files.length}</MetaChip>}
+                      {(() => { const n = parseTaskNotes(finding.notes).length; return n > 0 ? <MetaChip icon={<Icon name="message" size={13} />}>{n === 1 ? 'Note' : `${n} notes`}</MetaChip> : null })()}
                     </div>
                   </div>
                 </CardBody>
@@ -2627,6 +2641,37 @@ function FindingsTab({ propertyId, morId, currentMor, property, onCompleteMor, o
                 <label className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Written Response</label>
                 <DebouncedFindingTextarea key={`resp-${f.id}`} value={f.response || ''} onType={(v: string) => { pendingResponses.current[f.id] = v }} onSave={(v: string) => updateFinding(f.id, { response: v || null })} rows={4} placeholder="Type your response to this finding here..." className="w-full mt-1 border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400 outline-none" />
               </div>
+              {(() => {
+                const notes = parseTaskNotes(f.notes)
+                const saveNotes = (arr: PrepNote[]) => updateFinding(f.id, { notes: serializeTaskNotes(arr.map(n => n.id === 'legacy' ? { ...n, id: newNoteId() } : n)) })
+                const addNote = () => saveNotes([...notes, { id: newNoteId(), date: new Date().toISOString().slice(0, 10), text: '' }])
+                const removeNote = (idx: number) => saveNotes(notes.filter((_, i) => i !== idx))
+                const setDate = (idx: number, date: string) => saveNotes(notes.map((n, i) => i === idx ? { ...n, date } : n))
+                const setText = (idx: number, text: string) => saveNotes(notes.map((n, i) => i === idx ? { ...n, text } : n))
+                return (
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <label className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Notes</label>
+                      <button onClick={addNote} className="text-xs font-medium text-indigo-600 hover:text-indigo-800"><Icon name="plus" size={12} /> Add note</button>
+                    </div>
+                    {notes.length === 0 ? (
+                      <p className="mt-1 text-xs text-slate-400">No notes yet. Click “Add note” to start one.</p>
+                    ) : (
+                      <div className="mt-1 space-y-2">
+                        {notes.map((note, idx) => (
+                          <div key={note.id} className="rounded-lg border border-slate-200 p-2.5">
+                            <div className="flex items-center justify-between gap-2 mb-1.5">
+                              <input type="date" value={note.date || ''} onChange={(e: any) => setDate(idx, e.target.value)} className="border border-slate-200 rounded-md px-2 py-1 text-xs text-slate-600 focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400 outline-none" />
+                              <button onClick={() => removeNote(idx)} className="text-slate-300 hover:text-red-500" title="Remove note"><Icon name="trash" size={14} /></button>
+                            </div>
+                            <textarea key={note.id + '-text'} defaultValue={note.text || ''} onBlur={(e: any) => { if (e.target.value !== (note.text || '')) setText(idx, e.target.value) }} rows={2} placeholder="Write a note…" className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400 outline-none" />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )
+              })()}
               <div>
                 <label className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Supporting Documents</label>
                 <FileDrop onFiles={(fl) => uploadFindingFiles(f, fl)} className="mt-2 border-2 border-dashed border-slate-200 p-3">
