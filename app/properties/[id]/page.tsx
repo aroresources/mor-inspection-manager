@@ -883,51 +883,10 @@ function TasksTab({ propertyId, morId, mors, currentMor, onUpdateMor, property }
   const categories: string[] = []
   for (const t of sorted) { const c = t.category || 'Other'; if (!categories.includes(c)) categories.push(c) }
 
-  // MOR-level prep notes — multiple dated entries, stored on the MOR itself
-  // (separate from the per-item notes on each prep task).
-  const morNotes = parseTaskNotes(currentMor?.prep_notes)
-  const saveMorNotes = async (arr: PrepNote[]) => {
-    if (!morId) return
-    const norm = arr.map(n => n.id === 'legacy' ? { ...n, id: newNoteId() } : n)
-    const { error } = await supabase.from('mors').update({ prep_notes: serializeTaskNotes(norm) }).eq('id', morId)
-    if (error) { toast('Could not save notes — make sure the prep_notes migration has been run. (' + error.message + ')', 'error'); return }
-    if (onUpdateMor) onUpdateMor()
-  }
-  const addMorNote = () => saveMorNotes([...morNotes, { id: newNoteId(), date: new Date().toISOString().slice(0, 10), text: '' }])
-  const removeMorNote = (idx: number) => saveMorNotes(morNotes.filter((_, i) => i !== idx))
-  const setMorNoteDate = (idx: number, date: string) => saveMorNotes(morNotes.map((n, i) => i === idx ? { ...n, date } : n))
-  const setMorNoteText = (idx: number, text: string) => saveMorNotes(morNotes.map((n, i) => i === idx ? { ...n, text } : n))
-
   if (loading) return <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6 text-slate-500">Loading prep list…</div>
 
   return (
     <div className="space-y-4">
-      {/* MOR-level notes — multiple dated entries, at the top of the Prep page. */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
-        <div className="flex items-start justify-between gap-2 mb-2">
-          <div>
-            <h3 className="text-sm font-semibold text-slate-800">Notes</h3>
-            <p className="text-xs text-slate-500">Dated notes for this MOR’s prep. Add as many as you need.</p>
-          </div>
-          <Button variant="neutral" size="sm" onClick={addMorNote}><Icon name="plus" /> Add note</Button>
-        </div>
-        {morNotes.length === 0 ? (
-          <p className="text-xs text-slate-400">No notes yet. Click “Add note” to start one.</p>
-        ) : (
-          <div className="space-y-2">
-            {morNotes.map((note, idx) => (
-              <div key={note.id} className="rounded-lg border border-slate-200 p-2.5">
-                <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <input type="date" value={note.date || ''} onChange={(e: any) => setMorNoteDate(idx, e.target.value)} className="border border-slate-200 rounded-md px-2 py-1 text-xs text-slate-600 focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400 outline-none" />
-                  <button onClick={() => removeMorNote(idx)} className="text-slate-300 hover:text-red-500" title="Remove note"><Icon name="trash" size={14} /></button>
-                </div>
-                <textarea key={note.id + '-text'} defaultValue={note.text || ''} onBlur={(e: any) => { if (e.target.value !== (note.text || '')) setMorNoteText(idx, e.target.value) }} rows={2} placeholder="Write a note…" className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400 outline-none" />
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
       {/* Previous MOR summary — issues to work on in prep for the next one. */}
       <FileDrop onFiles={(fl) => { if (!summaryBusy) uploadAndScanMor(fl) }} disabled={summaryBusy} className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
         <div className="flex flex-wrap items-start justify-between gap-2 mb-2">
@@ -3333,6 +3292,47 @@ const uploadSchedulingFiles = async (fileList: FileList | null) => {
 
         {activeTab === 'prep' && (
           <div className="space-y-4">
+            {/* MOR-level notes — multiple dated entries, at the very top of Prep. */}
+            {(() => {
+              const notes = parseTaskNotes(currentMor?.prep_notes)
+              const save = async (arr: PrepNote[]) => {
+                if (!currentMorId) return
+                const norm = arr.map(n => n.id === 'legacy' ? { ...n, id: newNoteId() } : n)
+                const { error } = await supabase.from('mors').update({ prep_notes: serializeTaskNotes(norm) }).eq('id', currentMorId)
+                if (error) { toast('Could not save notes — make sure the prep_notes migration has been run. (' + error.message + ')', 'error'); return }
+                fetchMors()
+              }
+              const addNote = () => save([...notes, { id: newNoteId(), date: new Date().toISOString().slice(0, 10), text: '' }])
+              const removeNote = (idx: number) => save(notes.filter((_, i) => i !== idx))
+              const setDate = (idx: number, date: string) => save(notes.map((n, i) => i === idx ? { ...n, date } : n))
+              const setText = (idx: number, text: string) => save(notes.map((n, i) => i === idx ? { ...n, text } : n))
+              return (
+                <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+                  <div className="flex items-start justify-between gap-2 mb-2">
+                    <div>
+                      <h3 className="text-sm font-semibold text-slate-800">Notes</h3>
+                      <p className="text-xs text-slate-500">Dated notes for this MOR’s prep. Add as many as you need.</p>
+                    </div>
+                    <Button variant="neutral" size="sm" onClick={addNote}><Icon name="plus" /> Add note</Button>
+                  </div>
+                  {notes.length === 0 ? (
+                    <p className="text-xs text-slate-400">No notes yet. Click “Add note” to start one.</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {notes.map((note, idx) => (
+                        <div key={note.id} className="rounded-lg border border-slate-200 p-2.5">
+                          <div className="flex items-center justify-between gap-2 mb-1.5">
+                            <input type="date" value={note.date || ''} onChange={(e: any) => setDate(idx, e.target.value)} className="border border-slate-200 rounded-md px-2 py-1 text-xs text-slate-600 focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400 outline-none" />
+                            <button onClick={() => removeNote(idx)} className="text-slate-300 hover:text-red-500" title="Remove note"><Icon name="trash" size={14} /></button>
+                          </div>
+                          <textarea key={note.id + '-text'} defaultValue={note.text || ''} onBlur={(e: any) => { if (e.target.value !== (note.text || '')) setText(idx, e.target.value) }} rows={2} placeholder="Write a note…" className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400 outline-none" />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )
+            })()}
             {/* MOR Scheduling Email — per-MOR notes + documents. */}
             <div className="bg-white rounded-lg shadow p-4">
               <h3 className="text-sm font-medium text-gray-700 mb-3">MOR Scheduling Email</h3>
