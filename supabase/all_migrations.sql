@@ -255,3 +255,8 @@ order by sort_order;
 -- MOR-level prep notes (prep_notes.sql)
 -- ============================================================================
 alter table mors add column if not exists prep_notes jsonb;
+
+-- ============================================================================
+-- MOR-level findings notes (findings_notes.sql)
+-- ============================================================================
+alter table mors add column if not exists findings_notes jsonb;

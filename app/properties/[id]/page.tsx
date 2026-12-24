@@ -2191,6 +2191,48 @@ function FindingsTab({ propertyId, morId, currentMor, property, onCompleteMor, o
 
   return (
     <div className="space-y-4">
+      {/* MOR-level findings notes — multiple dated entries, at the top of Findings. */}
+      {(() => {
+        const notes = parseTaskNotes(currentMor?.findings_notes)
+        const save = async (arr: PrepNote[]) => {
+          if (!morId) return
+          const norm = arr.map(n => n.id === 'legacy' ? { ...n, id: newNoteId() } : n)
+          const { error } = await supabase.from('mors').update({ findings_notes: serializeTaskNotes(norm) }).eq('id', morId)
+          if (error) { toast('Could not save notes — make sure the findings_notes migration has been run. (' + error.message + ')', 'error'); return }
+          if (onUpdateMor) onUpdateMor()
+        }
+        const addNote = () => save([...notes, { id: newNoteId(), date: new Date().toISOString().slice(0, 10), text: '' }])
+        const removeNote = (idx: number) => save(notes.filter((_, i) => i !== idx))
+        const setDate = (idx: number, date: string) => save(notes.map((n, i) => i === idx ? { ...n, date } : n))
+        const setText = (idx: number, text: string) => save(notes.map((n, i) => i === idx ? { ...n, text } : n))
+        return (
+          <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+            <div className="flex items-start justify-between gap-2 mb-2">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-800">Notes</h3>
+                <p className="text-xs text-slate-500">Dated notes for this MOR’s findings. Add as many as you need.</p>
+              </div>
+              <Button variant="neutral" size="sm" onClick={addNote}><Icon name="plus" /> Add note</Button>
+            </div>
+            {notes.length === 0 ? (
+              <p className="text-xs text-slate-400">No notes yet. Click “Add note” to start one.</p>
+            ) : (
+              <div className="space-y-2">
+                {notes.map((note, idx) => (
+                  <div key={note.id} className="rounded-lg border border-slate-200 p-2.5">
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <input type="date" value={note.date || ''} onChange={(e: any) => setDate(idx, e.target.value)} className="border border-slate-200 rounded-md px-2 py-1 text-xs text-slate-600 focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400 outline-none" />
+                      <button onClick={() => removeNote(idx)} className="text-slate-300 hover:text-red-500" title="Remove note"><Icon name="trash" size={14} /></button>
+                    </div>
+                    <textarea key={note.id + '-text'} defaultValue={note.text || ''} onBlur={(e: any) => { if (e.target.value !== (note.text || '')) setText(idx, e.target.value) }} rows={2} placeholder="Write a note…" className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400 outline-none" />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )
+      })()}
+
       {/* Current step tracker */}
       {(() => {
         const dl = tracker.daysLeft
