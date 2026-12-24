@@ -39,6 +39,25 @@ const parseAttachmentUrls = (val: any): string[] => {
 const serializeAttachmentUrls = (urls: string[]): string | null =>
   urls.length ? JSON.stringify(urls) : null
 
+// Prep notes are a list of dated entries, stored as JSON in the task's `notes`
+// text column. A plain (non-JSON) string is treated as one legacy note so
+// anything saved before this feature still shows up.
+type PrepNote = { id: string; date: string; text: string }
+const parseTaskNotes = (raw: any): PrepNote[] => {
+  if (!raw) return []
+  if (Array.isArray(raw)) return raw as PrepNote[]
+  const s = String(raw).trim()
+  if (!s) return []
+  if (s.startsWith('[')) { try { const a = JSON.parse(s); if (Array.isArray(a)) return a } catch {} }
+  return [{ id: 'legacy', date: '', text: s }]
+}
+const serializeTaskNotes = (notes: PrepNote[]): string | null => {
+  const clean = notes.filter(n => (n.text || '').trim() || n.date)
+  return clean.length ? JSON.stringify(clean) : null
+}
+const newNoteId = (): string =>
+  (typeof crypto !== 'undefined' && (crypto as any).randomUUID) ? (crypto as any).randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2)
+
 // Normalized key for matching a binder card name to a company default.
 const docKey = (name: string) => String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '')
 
@@ -957,7 +976,7 @@ function TasksTab({ propertyId, morId, mors, currentMor, onUpdateMor, property }
                           {splitAssignees(task.assigned_to).map((name: string) => <MetaChip key={name} icon={<Icon name="user" size={13} />}>{name}</MetaChip>)}
                           {task.due_date && <MetaChip icon={<Icon name="calendar" size={13} />}>{formatDate(task.due_date)}</MetaChip>}
                           {files.length > 0 && <MetaChip icon={<Icon name="paperclip" size={13} />}>{files.length}</MetaChip>}
-                          {task.notes && <MetaChip icon={<Icon name="message" size={13} />}>Note</MetaChip>}
+                          {(() => { const n = parseTaskNotes(task.notes).length; return n > 0 ? <MetaChip icon={<Icon name="message" size={13} />}>{n === 1 ? 'Note' : `${n} notes`}</MetaChip> : null })()}
                         </div>
                       </div>
                     </CardBody>
@@ -1019,10 +1038,39 @@ function TasksTab({ propertyId, morId, mors, currentMor, onUpdateMor, property }
                   <input type="date" value={task.due_date || ''} onChange={(e: any) => updateTask(task.id, { due_date: e.target.value })} className="w-full mt-1 border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400 outline-none" />
                 </div>
               </div>
-              <div>
-                <label className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Notes</label>
-                <input type="text" key={task.id + '-notes'} defaultValue={task.notes || ''} onBlur={(e: any) => { if (e.target.value !== (task.notes || '')) updateTask(task.id, { notes: e.target.value || null }) }} placeholder="Notes" className="w-full mt-1 border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400 outline-none" />
-              </div>
+              {(() => {
+                const notes = parseTaskNotes(task.notes)
+                // Legacy single notes get a real id the first time they're saved.
+                const normalize = (arr: PrepNote[]): PrepNote[] => arr.map(n => n.id === 'legacy' ? { ...n, id: newNoteId() } : n)
+                const saveNotes = (arr: PrepNote[]) => updateTask(task.id, { notes: serializeTaskNotes(normalize(arr)) })
+                const addNote = () => saveNotes([...notes, { id: newNoteId(), date: new Date().toISOString().slice(0, 10), text: '' }])
+                const removeNote = (idx: number) => saveNotes(notes.filter((_, i) => i !== idx))
+                const setDate = (idx: number, date: string) => saveNotes(notes.map((n, i) => i === idx ? { ...n, date } : n))
+                const setText = (idx: number, text: string) => saveNotes(notes.map((n, i) => i === idx ? { ...n, text } : n))
+                return (
+                  <div onClick={(e: any) => e.stopPropagation()}>
+                    <div className="flex items-center justify-between">
+                      <label className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Notes</label>
+                      <button onClick={addNote} className="text-xs font-medium text-indigo-600 hover:text-indigo-800"><Icon name="plus" size={12} /> Add note</button>
+                    </div>
+                    {notes.length === 0 ? (
+                      <p className="mt-1 text-xs text-slate-400">No notes yet. Click “Add note” to start one.</p>
+                    ) : (
+                      <div className="mt-1 space-y-2">
+                        {notes.map((note, idx) => (
+                          <div key={note.id} className="rounded-lg border border-slate-200 p-2.5">
+                            <div className="flex items-center justify-between gap-2 mb-1.5">
+                              <input type="date" value={note.date || ''} onChange={(e: any) => setDate(idx, e.target.value)} className="border border-slate-200 rounded-md px-2 py-1 text-xs text-slate-600 focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400 outline-none" />
+                              <button onClick={() => removeNote(idx)} className="text-slate-300 hover:text-red-500" title="Remove note"><Icon name="trash" size={14} /></button>
+                            </div>
+                            <textarea key={note.id + '-text'} defaultValue={note.text || ''} onBlur={(e: any) => { if (e.target.value !== (note.text || '')) setText(idx, e.target.value) }} rows={2} placeholder="Write a note…" className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400 outline-none" />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )
+              })()}
               <div>
                 <label className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Documents</label>
                 <FileDrop onFiles={(fl) => uploadTaskFiles(task, fl)} className="mt-2 border-2 border-dashed border-slate-200 p-3">
