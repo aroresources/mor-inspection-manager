@@ -250,3 +250,8 @@ select name, sort_order
 from document_templates
 where name not in (select name from _ord)
 order by sort_order;
+
+-- ============================================================================
+-- MOR-level prep notes (prep_notes.sql)
+-- ============================================================================
+alter table mors add column if not exists prep_notes jsonb;
